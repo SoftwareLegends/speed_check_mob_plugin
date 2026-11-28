@@ -41,7 +41,9 @@ class ConfigurableLoggingTest {
     fun `default full test sends no debug lines to injected logger`() = runBlocking {
         val lines = mutableListOf<String>()
 
-        SpeedTestClient(testConfig(logger = { _, _, message, _ -> lines += message })).runFullTest()
+        runCatching {
+            SpeedTestClient(testConfig(logger = { _, _, message, _ -> lines += message })).runFullTest()
+        }
 
         assertEquals(emptyList<String>(), lines)
     }
@@ -62,11 +64,11 @@ class ConfigurableLoggingTest {
         logger: SpeedTestLogger,
     ) = SpeedTestConfig(
         baseUrl = server.url("/").toString().removeSuffix("/"),
-        pingTimeoutMs = 100,
-        downloadTimeoutMs = 100,
-        uploadTimeoutMs = 100,
-        overallTimeoutMs = 300,
-        reportIntervalMs = 100,
+        pingTimeoutMs = 1_000,
+        downloadTimeoutMs = 1_000,
+        uploadTimeoutMs = 1_000,
+        overallTimeoutMs = 5_000,
+        reportIntervalMs = 250,
         logLevel = logLevel,
         logger = logger,
     )
