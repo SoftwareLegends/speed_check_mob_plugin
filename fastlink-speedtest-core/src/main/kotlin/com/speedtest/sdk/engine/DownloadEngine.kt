@@ -19,6 +19,7 @@ class DownloadEngine(
     private val tier: Tier,
     private val fileSizes: Map<String, Long>,
     private val maxMs: Long = 30_000,
+    private val reportIntervalMs: Long = 200,
     private val onState: ((SpeedTestState.Downloading) -> Unit)? = null,
 ) {
 
@@ -41,10 +42,10 @@ class DownloadEngine(
             }
         }
 
-        // 200ms sampling loop
+        // Configurable sampling loop
         try {
             while (isActive) {
-                delay(200)
+                delay(reportIntervalMs)
                 val now = System.currentTimeMillis()
                 val elapsed = now - startTime
 

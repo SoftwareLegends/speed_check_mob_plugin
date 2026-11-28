@@ -1,5 +1,7 @@
 package com.speedtest.sdk
 
+import java.net.URI
+
 /**
  * Configuration for the SpeedTest SDK.
  *
@@ -14,6 +16,7 @@ package com.speedtest.sdk
  * @param protocol HTTP protocol for measurement calls. Default HTTP/1.1 so each worker uses its own TCP
  *   connection (HTTP/2 would multiplex all workers on one connection). Supported: HTTP_1_1, HTTP_2 (TLS only),
  *   H2_PRIOR_KNOWLEDGE (cleartext h2c servers only).
+ * @param reportIntervalMs Interval between download and upload progress reports in milliseconds
  */
 data class SpeedTestConfig(
     val baseUrl: String,
@@ -25,7 +28,47 @@ data class SpeedTestConfig(
     val requestTimeoutMs: Long = 30_000,
     val overallTimeoutMs: Long = 120_000,
     val protocol: SpeedTestProtocol = SpeedTestProtocol.HTTP_1_1,
-)
+    val reportIntervalMs: Long = DEFAULT_REPORT_INTERVAL_MS,
+) {
+    init {
+        val uri = try {
+            URI(baseUrl)
+        } catch (exception: Exception) {
+            throw IllegalArgumentException("baseUrl must be an absolute http(s) URL with a host", exception)
+        }
+
+        require(uri.scheme.equals("http", ignoreCase = true) || uri.scheme.equals("https", ignoreCase = true)) {
+            "baseUrl must use http or https"
+        }
+        require(!uri.host.isNullOrBlank()) { "baseUrl must include a host" }
+        require(pingTimeoutMs > 0) { "pingTimeoutMs must be positive" }
+        require(downloadTimeoutMs > 0) { "downloadTimeoutMs must be positive" }
+        require(uploadTimeoutMs > 0) { "uploadTimeoutMs must be positive" }
+        require(requestTimeoutMs > 0) { "requestTimeoutMs must be positive" }
+        require(overallTimeoutMs > 0) { "overallTimeoutMs must be positive" }
+        require(reportIntervalMs in MIN_REPORT_INTERVAL_MS..MAX_REPORT_INTERVAL_MS) {
+            "reportIntervalMs must be between $MIN_REPORT_INTERVAL_MS and $MAX_REPORT_INTERVAL_MS"
+        }
+
+        require(pingTimeoutMs <= overallTimeoutMs) {
+            "overallTimeoutMs must be at least pingTimeoutMs + downloadTimeoutMs + uploadTimeoutMs"
+        }
+        val remainingAfterPing = overallTimeoutMs - pingTimeoutMs
+        require(downloadTimeoutMs <= remainingAfterPing) {
+            "overallTimeoutMs must be at least pingTimeoutMs + downloadTimeoutMs + uploadTimeoutMs"
+        }
+        val remainingAfterDownload = remainingAfterPing - downloadTimeoutMs
+        require(uploadTimeoutMs <= remainingAfterDownload) {
+            "overallTimeoutMs must be at least pingTimeoutMs + downloadTimeoutMs + uploadTimeoutMs"
+        }
+    }
+
+    companion object {
+        const val DEFAULT_REPORT_INTERVAL_MS = 200L
+        const val MIN_REPORT_INTERVAL_MS = 100L
+        const val MAX_REPORT_INTERVAL_MS = 2_000L
+    }
+}
 
 /** HTTP protocol used for measurement calls. */
 enum class SpeedTestProtocol { HTTP_1_1, HTTP_2, H2_PRIOR_KNOWLEDGE }

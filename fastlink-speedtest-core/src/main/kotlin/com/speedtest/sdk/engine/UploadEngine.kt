@@ -16,6 +16,7 @@ class UploadEngine(
     private val uploadApi: UploadApi,
     private val tier: Tier,
     private val maxMs: Long = 30_000,
+    private val reportIntervalMs: Long = 200,
     private val onState: ((SpeedTestState.Uploading) -> Unit)? = null,
 ) {
 
@@ -37,10 +38,10 @@ class UploadEngine(
             }
         }
 
-        // 200ms sampling loop
+        // Configurable sampling loop
         try {
             while (isActive) {
-                delay(200)
+                delay(reportIntervalMs)
                 val now = System.currentTimeMillis()
                 val elapsed = now - startTime
 
