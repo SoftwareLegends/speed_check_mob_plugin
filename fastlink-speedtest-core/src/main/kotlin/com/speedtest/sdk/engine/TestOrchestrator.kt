@@ -92,6 +92,8 @@ internal class TestOrchestrator(
                     stateFlow.value = SpeedTestState.MeasuringPing(samples, median)
                 }
             ).run()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             SdkLogger.e(TAG, "Ping phase failed: ${e.message}", e)
             stateFlow.value = SpeedTestState.Error("ping", e)
@@ -103,6 +105,8 @@ internal class TestOrchestrator(
         stateFlow.value = SpeedTestState.Probing
         return try {
             ProbeEngine(downloadApi).run()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             SdkLogger.e(TAG, "Probe phase failed: ${e.message}", e)
             stateFlow.value = SpeedTestState.Error("probe", e)
@@ -122,6 +126,8 @@ internal class TestOrchestrator(
                 maxMs = maxMs,
                 onState = { stateFlow.value = it }
             ).run()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             SdkLogger.e(TAG, "Download phase failed: ${e.message}", e)
             stateFlow.value = SpeedTestState.Error("download", e)
@@ -140,6 +146,8 @@ internal class TestOrchestrator(
                 maxMs = maxMs,
                 onState = { stateFlow.value = it }
             ).run()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             SdkLogger.e(TAG, "Upload phase failed: ${e.message}", e)
             stateFlow.value = SpeedTestState.Error("upload", e)
