@@ -20,6 +20,7 @@ class FilesApi(
 
     /**
      * Fetch the list of test files from the server.
+     * @throws HttpStatusException on a non-2xx response (the caller falls back to [KNOWN_FILE_SIZES])
      */
     fun getFiles(): List<TestFile> {
         val request = Request.Builder()
@@ -28,6 +29,7 @@ class FilesApi(
             .build()
 
         client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw httpFailure("GET /api/files", response.code)
             val body = response.body?.string()
                 ?: throw IllegalStateException("Empty response from /api/files")
             val parsed = json.decodeFromString<FilesResponse>(body)

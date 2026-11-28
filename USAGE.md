@@ -67,6 +67,7 @@ class MainViewModel : ViewModel() {
             password = "pass",
             downloadTimeoutMs = 30_000,
             uploadTimeoutMs   = 30_000,
+            reportIntervalMs  = 500,
         )
     )
 
@@ -95,6 +96,16 @@ val ping     = client.runPingOnly()                       // PingStats
 val download = client.runDownloadOnly()                   // PhaseResult
 val upload   = client.runUploadOnly(probeMbps = 50.0)     // PhaseResult
 ```
+
+State and lifecycle rules:
+
+- **One test at a time per client.** Calling any `run*()` while a test is running throws
+  `IllegalStateException("... already running ...")` and does not disturb the running test.
+- **`cancel()`** cancels the running test (including in-flight HTTP calls). The `run*()` call
+  throws `CancellationException`, and the final state is `Idle`. No `Error` state is emitted for a cancel.
+- **Terminal states:** `runFullTest()` ends in `Finished` or `Error`. The single-phase runs
+  (`runPingOnly` / `runDownloadOnly` / `runUploadOnly`) end in `Idle` on success (use the returned
+  value) or `Error` on failure.
 
 ---
 
@@ -138,6 +149,9 @@ That's it — the composable handles state collection, the gauge animation, ping
 | `uploadTimeoutMs` | `30_000` | Upload phase timeout |
 | `requestTimeoutMs` | `30_000` | Per-request OkHttp timeout |
 | `overallTimeoutMs` | `120_000` | Hard ceiling for the entire test |
+| `reportIntervalMs` | `200` | Download/upload state reporting interval; must be 100–2,000 ms |
+
+`baseUrl` must be an absolute `http` or `https` URL with a host. Every timeout must be positive, and `overallTimeoutMs` must cover the combined ping, download, and upload timeouts.
 
 ---
 
