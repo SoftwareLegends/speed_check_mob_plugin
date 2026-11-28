@@ -3,11 +3,13 @@ package com.speedtest.sdk.engine
 import com.speedtest.sdk.SpeedTestConfig
 import com.speedtest.sdk.SpeedTestResult
 import com.speedtest.sdk.SpeedTestState
+import com.speedtest.sdk.SpeedTestTimeoutException
 import com.speedtest.sdk.model.PhaseResult
 import com.speedtest.sdk.model.PingStats
 import com.speedtest.sdk.model.TierSelector
 import com.speedtest.sdk.net.*
 import com.speedtest.sdk.util.SdkLogger
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -25,7 +27,35 @@ internal class TestOrchestrator(
 
     private var filesSizeMap: Map<String, Long> = FilesApi.KNOWN_FILE_SIZES
 
+    /**
+     * Runs the full test, bounded by [SpeedTestConfig.overallTimeoutMs]. On timeout the in-flight HTTP
+     * calls are cancelled (blocking socket I/O ignores coroutine cancellation), the state becomes
+     * `Error("timeout")` and [SpeedTestTimeoutException] is thrown.
+     */
     suspend fun runFullTest(): SpeedTestResult {
+        val timeoutMs = config.overallTimeoutMs
+        val killer = CoroutineScope(Dispatchers.Default).launch {
+            delay(timeoutMs)
+            httpClient.dispatcher.cancelAll()
+        }
+        val begin = System.currentTimeMillis()
+        try {
+            return withTimeout(timeoutMs) { runPhases() }
+        } catch (e: Exception) {
+            // Cancelling the HTTP calls can surface as an IOException that races the timeout itself.
+            val timedOut = e is TimeoutCancellationException ||
+                (e !is CancellationException && System.currentTimeMillis() - begin >= timeoutMs)
+            if (!timedOut) throw e
+            val timeout = SpeedTestTimeoutException(timeoutMs)
+            SdkLogger.e(TAG, "Overall timeout after $timeoutMs ms", timeout)
+            stateFlow.value = SpeedTestState.Error("timeout", timeout)
+            throw timeout
+        } finally {
+            killer.cancel()
+        }
+    }
+
+    private suspend fun runPhases(): SpeedTestResult {
         // 1. Connecting — pre-warm
         SdkLogger.d(TAG, "Starting full test — pre-warming connection to ${config.baseUrl}")
         stateFlow.value = SpeedTestState.Connecting
@@ -36,6 +66,7 @@ internal class TestOrchestrator(
             SdkLogger.w(TAG, "Pre-warm HEAD /health failed: ${e.message}", e)
         }
 
+        currentCoroutineContext().ensureActive() // blocking calls above ignore cancellation
         // Fetch file list
         try {
             val files = filesApi.getFiles()
@@ -45,6 +76,7 @@ internal class TestOrchestrator(
             SdkLogger.w(TAG, "Failed to fetch file list, using fallback sizes: ${e.message}")
         }
 
+        currentCoroutineContext().ensureActive()
         // 2. Ping
         SdkLogger.d(TAG, "=== Phase: PING ===")
         val pingStats = runPing()

@@ -26,6 +26,7 @@ class UploadWorker(
 
     suspend fun run() = withContext(Dispatchers.IO) {
         var payloadSize = tier.ulChunk
+        val backoff = Backoff()
 
         while (coroutineContext.isActive) {
             try {
@@ -37,6 +38,7 @@ class UploadWorker(
                 val startTime = System.currentTimeMillis()
                 uploadApi.upload(body)
                 val duration = System.currentTimeMillis() - startTime
+                backoff.onSuccess()
 
                 // Adaptive sizing
                 val prevSize = payloadSize
@@ -53,6 +55,7 @@ class UploadWorker(
                 val prevSize = payloadSize
                 payloadSize = max(payloadSize / 2, floorSize)
                 SdkLogger.w(TAG, "Upload failed, resize ${prevSize / 1024}KB -> ${payloadSize / 1024}KB: ${e.message}")
+                backoff.wait()
             }
         }
     }
