@@ -67,6 +67,7 @@ class MainViewModel : ViewModel() {
             password = "pass",
             downloadTimeoutMs = 30_000,
             uploadTimeoutMs   = 30_000,
+            reportIntervalMs  = 500,
         )
     )
 
@@ -148,6 +149,9 @@ That's it — the composable handles state collection, the gauge animation, ping
 | `uploadTimeoutMs` | `30_000` | Upload phase timeout |
 | `requestTimeoutMs` | `30_000` | Per-request OkHttp timeout |
 | `overallTimeoutMs` | `120_000` | Hard ceiling for the entire test |
+| `reportIntervalMs` | `200` | Download/upload state reporting interval; must be 100–2,000 ms |
+
+`baseUrl` must be an absolute `http` or `https` URL with a host. Every timeout must be positive, and `overallTimeoutMs` must cover the combined ping, download, and upload timeouts.
 
 ---
 

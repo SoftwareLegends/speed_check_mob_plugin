@@ -125,6 +125,7 @@ internal class TestOrchestrator(
                 tier = tier,
                 fileSizes = filesSizeMap,
                 maxMs = maxMs,
+                reportIntervalMs = config.reportIntervalMs,
                 onState = { stateFlow.value = it }
             ).run()
         } catch (e: Exception) {
@@ -145,6 +146,7 @@ internal class TestOrchestrator(
                 uploadApi = uploadApi,
                 tier = tier,
                 maxMs = maxMs,
+                reportIntervalMs = config.reportIntervalMs,
                 onState = { stateFlow.value = it }
             ).run()
         } catch (e: Exception) {

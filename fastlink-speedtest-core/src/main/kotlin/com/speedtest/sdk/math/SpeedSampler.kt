@@ -35,7 +35,7 @@ class SpeedSampler {
 
     /**
      * Take a speed sample. Should be called every ~200ms.
-     * @return The EWMA-smoothed speed in Mbps.
+     * @return The EWMA-smoothed speed in Mbps. Timestamp deltas keep scoring interval-independent.
      */
     fun sample(): Double {
         val now = System.currentTimeMillis()
