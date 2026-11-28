@@ -10,6 +10,7 @@ import com.speedtest.sdk.model.PhaseResult
 import com.speedtest.sdk.model.Tier
 import com.speedtest.sdk.net.UploadApi
 import com.speedtest.sdk.util.SdkLogger
+import com.speedtest.sdk.util.PayloadCache
 import kotlinx.coroutines.*
 
 /**
@@ -20,6 +21,7 @@ class UploadEngine(
     private val tier: Tier,
     private val maxMs: Long = 30_000,
     private val reportIntervalMs: Long = 200,
+    private val payloadCache: PayloadCache = PayloadCache(),
     private val onState: ((SpeedTestState.Uploading) -> Unit)? = null,
 ) {
 
@@ -42,7 +44,7 @@ class UploadEngine(
         SdkLogger.d(TAG, "Launching $activeConns initial upload workers")
         repeat(tier.conn) {
             workers += launch(Dispatchers.IO) {
-                UploadWorker(uploadApi, tier, sampler, onConfirmed, onFailure).run()
+                UploadWorker(uploadApi, tier, sampler, payloadCache, onConfirmed, onFailure).run()
             }
         }
 
@@ -72,7 +74,7 @@ class UploadEngine(
                     activeConns++
                     SdkLogger.d(TAG, "Ramping: launching upload worker #$activeConns at ${elapsed}ms")
                     workers += launch(Dispatchers.IO) {
-                        UploadWorker(uploadApi, tier, sampler, onConfirmed, onFailure).run()
+                        UploadWorker(uploadApi, tier, sampler, payloadCache, onConfirmed, onFailure).run()
                     }
                     lastRampTime = now
                 }

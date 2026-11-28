@@ -24,6 +24,7 @@ class UploadWorker(
     private val uploadApi: UploadApi,
     private val tier: Tier,
     private val sampler: SpeedSampler,
+    private val payloadCache: PayloadCache = PayloadCache(),
     /** Called with the size of each upload the server accepted (2xx). */
     private val onConfirmed: (bytes: Long) -> Unit = {},
     /** Called with the error of each failed upload request. */
@@ -38,7 +39,7 @@ class UploadWorker(
         while (coroutineContext.isActive) {
             var body: CountingRequestBody? = null
             try {
-                val payload = PayloadCache.get(payloadSize.toInt())
+                val payload = payloadCache.get(payloadSize.toInt())
                 body = CountingRequestBody(payload) { bytesWritten ->
                     sampler.totalBytes.addAndGet(bytesWritten)
                 }
@@ -49,14 +50,10 @@ class UploadWorker(
                 val duration = System.currentTimeMillis() - startTime
 
                 // Adaptive sizing
-                val prevSize = payloadSize
                 payloadSize = when {
                     duration < 450 -> min(payloadSize * 2, min(tier.ulMaxPayload, hardMaxPayload))
                     duration > 3000 -> max(payloadSize / 2, floorSize)
                     else -> payloadSize
-                }
-                if (payloadSize != prevSize) {
-                    SdkLogger.d(TAG, "Adaptive resize: ${prevSize / 1024}KB -> ${payloadSize / 1024}KB (duration=${duration}ms)")
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e

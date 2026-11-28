@@ -107,6 +107,23 @@ State and lifecycle rules:
   (`runPingOnly` / `runDownloadOnly` / `runUploadOnly`) end in `Idle` on success (use the returned
   value) or `Error` on failure.
 
+### Logging
+
+SDK logging is disabled by default. To receive phase-level diagnostic events, supply a logger and
+set `logLevel = SpeedTestLogLevel.DEBUG`; `ERROR` forwards only errors. The SDK never emits a log
+line per download/upload chunk or ping sample. Each `SpeedTestClient` owns its upload payload cache,
+so clearing one completed client does not affect an upload running on another client.
+
+```kotlin
+SpeedTestConfig(
+    baseUrl = "https://speed.example.com",
+    logLevel = SpeedTestLogLevel.DEBUG,
+    logger = SpeedTestLogger { priority, tag, message, throwable ->
+        android.util.Log.println(priority, tag, message)
+    },
+)
+```
+
 ---
 
 ## 3. Using `speedtest-ui` (drop-in Compose screen)

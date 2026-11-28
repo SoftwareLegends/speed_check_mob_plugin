@@ -17,6 +17,8 @@ import java.net.URI
  *   connection (HTTP/2 would multiplex all workers on one connection). Supported: HTTP_1_1, HTTP_2 (TLS only),
  *   H2_PRIOR_KNOWLEDGE (cleartext h2c servers only).
  * @param reportIntervalMs Interval between download and upload progress reports in milliseconds
+ * @param logLevel Minimum severity to forward to [logger]; defaults to [SpeedTestLogLevel.NONE]
+ * @param logger Optional destination for SDK log events
  */
 data class SpeedTestConfig(
     val baseUrl: String,
@@ -29,6 +31,8 @@ data class SpeedTestConfig(
     val overallTimeoutMs: Long = 120_000,
     val protocol: SpeedTestProtocol = SpeedTestProtocol.HTTP_1_1,
     val reportIntervalMs: Long = DEFAULT_REPORT_INTERVAL_MS,
+    val logLevel: SpeedTestLogLevel = SpeedTestLogLevel.NONE,
+    val logger: SpeedTestLogger? = null,
 ) {
     init {
         val uri = try {
@@ -72,3 +76,11 @@ data class SpeedTestConfig(
 
 /** HTTP protocol used for measurement calls. */
 enum class SpeedTestProtocol { HTTP_1_1, HTTP_2, H2_PRIOR_KNOWLEDGE }
+
+/** SDK logging verbosity. [NONE] is the default so consumer apps receive no SDK log traffic. */
+enum class SpeedTestLogLevel { NONE, ERROR, DEBUG }
+
+/** Optional destination for SDK log events. The priority values match Android's `Log` constants. */
+fun interface SpeedTestLogger {
+    fun log(priority: Int, tag: String, message: String, throwable: Throwable?)
+}

@@ -38,7 +38,6 @@ class DownloadWorker(
                 val startOffset = if (maxStart > 0) Random.nextLong(0, maxStart) else 0L
                 val endOffset = startOffset + tier.dlChunk - 1
 
-                SdkLogger.d(TAG, "Downloading $fileName range=$startOffset-$endOffset (${tier.dlChunk / 1024}KB)")
                 downloadApi.downloadRange(fileName, startOffset, endOffset).use { rangeResponse ->
                     while (coroutineContext.isActive) {
                         val bytesRead = rangeResponse.stream.read(buffer)

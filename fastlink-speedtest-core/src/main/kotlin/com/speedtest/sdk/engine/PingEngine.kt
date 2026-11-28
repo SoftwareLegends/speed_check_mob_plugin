@@ -36,8 +36,7 @@ class PingEngine(
         repeat(5) { i ->
             ensureActive()
             try {
-                val rtt = healthApi.pingHealth()
-                SdkLogger.d(TAG, "Warmup ${i + 1}/5 — RTT=${rtt} ms")
+                healthApi.pingHealth()
             } catch (e: Exception) {
                 if (e is CancellationException || e.isAuthFailure()) throw e
                 SdkLogger.w(TAG, "Warmup ${i + 1}/5 failed: ${e.message}")
@@ -68,7 +67,6 @@ class PingEngine(
                 continue
             }
             samples.add(rtt)
-            SdkLogger.d(TAG, "Ping sample #${samples.size}: RTT=${rtt} ms")
 
             val currentMedian = PingCalculator.median(samples).toInt()
             onSample?.invoke(samples.toList(), currentMedian)

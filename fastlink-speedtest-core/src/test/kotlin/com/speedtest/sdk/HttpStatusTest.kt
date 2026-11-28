@@ -140,7 +140,14 @@ class HttpStatusTest {
                 else MockResponse().setResponseCode(401)
         }
         server.start()
-        val client = SpeedTestClient(SpeedTestConfig(baseUrl = baseUrl(), pingTimeoutMs = 700))
+        val client = SpeedTestClient(
+            SpeedTestConfig(
+                baseUrl = baseUrl(),
+                pingTimeoutMs = 700,
+                logLevel = SpeedTestLogLevel.DEBUG,
+                logger = { _, _, message, _ -> logs += message },
+            )
+        )
         try {
             runBlocking { client.runFullTest() }
         } catch (_: SpeedTestException) {
