@@ -31,6 +31,8 @@ class HealthApi(
      *
      * @param callTimeoutMs Optional hard deadline for the whole call (connect + response); the call
      *   fails with an IOException when exceeded. Null keeps the client's per-request timeouts.
+     * @throws HttpStatusException on a non-2xx response (not a valid sample);
+     *   [com.speedtest.sdk.SpeedTestException] with reason AUTH_FAILED on 401/403.
      */
     fun pingHealth(callTimeoutMs: Long? = null): Int {
         val request = Request.Builder()
@@ -43,6 +45,9 @@ class HealthApi(
         val startNanos = System.nanoTime()
         call.execute().use { response ->
             response.body?.string() // consume body
+            if (!response.isSuccessful) {
+                throw httpFailure("GET /health", response.code)
+            }
             val elapsedNanos = System.nanoTime() - startNanos
             return (elapsedNanos / 1_000_000).toInt()
         }

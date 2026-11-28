@@ -125,6 +125,8 @@ internal class TestOrchestrator(
                 }
             ).run()
         } catch (e: Exception) {
+            // Cancellation is not a failure: no Error state (FAS-322).
+            if (e is CancellationException) throw e
             SdkLogger.e(TAG, "Ping phase failed: ${e.message}", e)
             stateFlow.value = SpeedTestState.Error("ping", e)
             throw e
@@ -136,6 +138,8 @@ internal class TestOrchestrator(
         return try {
             ProbeEngine(downloadApi).run()
         } catch (e: Exception) {
+            // Cancellation is not a failure: no Error state (FAS-322).
+            if (e is CancellationException) throw e
             SdkLogger.e(TAG, "Probe phase failed: ${e.message}", e)
             stateFlow.value = SpeedTestState.Error("probe", e)
             throw e
@@ -152,9 +156,12 @@ internal class TestOrchestrator(
                 tier = tier,
                 fileSizes = filesSizeMap,
                 maxMs = maxMs,
+                reportIntervalMs = config.reportIntervalMs,
                 onState = { stateFlow.value = it }
             ).run()
         } catch (e: Exception) {
+            // Cancellation is not a failure: no Error state (FAS-322).
+            if (e is CancellationException) throw e
             SdkLogger.e(TAG, "Download phase failed: ${e.message}", e)
             stateFlow.value = SpeedTestState.Error("download", e)
             throw e
@@ -170,9 +177,12 @@ internal class TestOrchestrator(
                 uploadApi = uploadApi,
                 tier = tier,
                 maxMs = maxMs,
+                reportIntervalMs = config.reportIntervalMs,
                 onState = { stateFlow.value = it }
             ).run()
         } catch (e: Exception) {
+            // Cancellation is not a failure: no Error state (FAS-322).
+            if (e is CancellationException) throw e
             SdkLogger.e(TAG, "Upload phase failed: ${e.message}", e)
             stateFlow.value = SpeedTestState.Error("upload", e)
             throw e

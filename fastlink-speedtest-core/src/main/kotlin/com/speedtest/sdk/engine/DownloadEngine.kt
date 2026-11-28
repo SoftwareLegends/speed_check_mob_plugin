@@ -1,5 +1,6 @@
 package com.speedtest.sdk.engine
 
+import com.speedtest.sdk.SpeedTestException
 import com.speedtest.sdk.SpeedTestState
 import com.speedtest.sdk.math.SpeedSampler
 import com.speedtest.sdk.math.SustainedScorer
@@ -19,6 +20,7 @@ class DownloadEngine(
     private val tier: Tier,
     private val fileSizes: Map<String, Long>,
     private val maxMs: Long = 30_000,
+    private val reportIntervalMs: Long = 200,
     private val onState: ((SpeedTestState.Downloading) -> Unit)? = null,
 ) {
 
@@ -41,10 +43,10 @@ class DownloadEngine(
             }
         }
 
-        // 200ms sampling loop
+        // Configurable sampling loop
         try {
             while (isActive) {
-                delay(200)
+                delay(reportIntervalMs)
                 val now = System.currentTimeMillis()
                 val elapsed = now - startTime
 
@@ -94,6 +96,13 @@ class DownloadEngine(
             }
         } finally {
             workers.forEach { it.cancel() }
+        }
+
+        if (sampler.totalBytes.get() == 0L) {
+            throw SpeedTestException(
+                SpeedTestException.Reason.NO_DATA_TRANSFERRED,
+                "No data transferred during download phase: every request failed",
+            )
         }
 
         val elapsed = System.currentTimeMillis() - startTime

@@ -57,7 +57,17 @@ class TimeoutAndBackoffTest {
     @Test
     fun `runFullTest ends at overallTimeoutMs with timeout error state`() = runBlocking {
         serve(delayMs = 5_000)
-        val client = SpeedTestClient(SpeedTestConfig(baseUrl = baseUrl(), overallTimeoutMs = 3_000))
+        // Phase budgets must add up to <= overallTimeoutMs (config validation, FAS-337); each request
+        // takes 5 s, so the phases overrun and the overall timeout must stop the run at 3 s.
+        val client = SpeedTestClient(
+            SpeedTestConfig(
+                baseUrl = baseUrl(),
+                pingTimeoutMs = 1_000,
+                downloadTimeoutMs = 1_000,
+                uploadTimeoutMs = 1_000,
+                overallTimeoutMs = 3_000,
+            )
+        )
         val start = System.currentTimeMillis()
         try {
             client.runFullTest()
@@ -76,7 +86,12 @@ class TimeoutAndBackoffTest {
         serve(delayMs = 1_000)
         val api = HealthApi(SpeedTestApiClient.create(SpeedTestConfig(baseUrl = baseUrl())), baseUrl())
         val start = System.currentTimeMillis()
-        PingEngine(api, maxMs = 2_000).run()
+        // Since FAS-319 a ping phase without any sample reports an error instead of empty stats;
+        // this test only checks that the phase (warmup included) stays inside its budget.
+        try {
+            PingEngine(api, maxMs = 2_000).run()
+        } catch (_: SpeedTestException) {
+        }
         val elapsed = System.currentTimeMillis() - start
         assertTrue("took $elapsed ms", elapsed < 2_500)
     }
@@ -86,7 +101,12 @@ class TimeoutAndBackoffTest {
         serve(delayMs = 3_000)
         val api = HealthApi(SpeedTestApiClient.create(SpeedTestConfig(baseUrl = baseUrl())), baseUrl())
         val start = System.currentTimeMillis()
-        PingEngine(api, maxMs = 2_000).run()
+        // Since FAS-319 a ping phase without any sample reports an error instead of empty stats;
+        // this test only checks that the phase (warmup included) stays inside its budget.
+        try {
+            PingEngine(api, maxMs = 2_000).run()
+        } catch (_: SpeedTestException) {
+        }
         val elapsed = System.currentTimeMillis() - start
         assertTrue("took $elapsed ms", elapsed < 2_500)
     }
