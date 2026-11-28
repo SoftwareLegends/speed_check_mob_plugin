@@ -16,5 +16,8 @@ class SpeedTestException(
 
         /** A download/upload/probe phase transferred zero bytes. */
         NO_DATA_TRANSFERRED,
+
+        /** The server rejected the credentials (HTTP 401/403). */
+        AUTH_FAILED,
     }
 }

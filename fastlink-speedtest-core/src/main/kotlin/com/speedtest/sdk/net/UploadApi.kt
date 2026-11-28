@@ -17,7 +17,9 @@ class UploadApi(
      * Upload a payload with progress tracking.
      *
      * @param body The [CountingRequestBody] wrapping the payload
-     * @return The response code
+     * @return The response code (always 2xx)
+     * @throws HttpStatusException on a non-2xx response; [com.speedtest.sdk.SpeedTestException]
+     *   with reason AUTH_FAILED on 401/403
      */
     fun upload(body: CountingRequestBody): Int {
         val request = Request.Builder()
@@ -29,6 +31,7 @@ class UploadApi(
             .build()
 
         client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw httpFailure("POST /upload", response.code)
             return response.code
         }
     }
