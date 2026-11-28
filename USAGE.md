@@ -13,20 +13,31 @@ You never need both — `ui` already depends on `core`.
 
 ## 1. Add the dependency
 
-Once published (see `PUBLISHING.md`), add **one** of these to your app module's `build.gradle.kts`:
+Distribution is **JitPack only**. Add the JitPack repository (in `settings.gradle.kts`):
+
+```kotlin
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven("https://jitpack.io")
+    }
+}
+```
+
+Then add **one** of these to your app module's `build.gradle.kts` (`<tag>` = a release tag of this repo, e.g. `1.0.3`):
 
 ```kotlin
 dependencies {
     // Option A — UI included (recommended for quick integration)
-    implementation("io.github.bilalseerwan:fastlink-speedtest-ui:1.0.0")
+    implementation("com.github.SoftwareLegends.speed_check_mob_plugin:fastlink-speedtest-ui:<tag>")
 
     // Option B — Engine only (build your own UI)
-    implementation("io.github.bilalseerwan:fastlink-speedtest-core:1.0.0")
+    implementation("com.github.SoftwareLegends.speed_check_mob_plugin:fastlink-speedtest-core:<tag>")
 }
 ```
 
-> If publishing through **JitPack** instead of Maven Central, the coordinates become
-> `com.github.bilalseerwan.speedtest-sdk:fastlink-speedtest-ui:1.0.0` (or `:fastlink-speedtest-core:1.0.0`).
+Releases are git tags (Bilal tags them); JitPack builds the tag on first request and uses the tag as the version.
 
 Requirements:
 - `minSdk` 24+
