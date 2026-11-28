@@ -45,7 +45,8 @@ class UploadWorker(
                 }
 
                 val startTime = System.currentTimeMillis()
-                uploadApi.upload(body)
+                val code = uploadApi.upload(body)
+                if (code !in 200..299) throw java.io.IOException("Upload failed with HTTP $code")
                 onConfirmed(body.countedBytes)
                 val duration = System.currentTimeMillis() - startTime
                 backoff.onSuccess()

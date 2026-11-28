@@ -141,6 +141,6 @@ class TimeoutAndBackoffTest {
         val api = UploadApi(SpeedTestApiClient.create(SpeedTestConfig(baseUrl = baseUrl())), baseUrl())
         val tier = TierSelector.pickTier(10.0)
         withTimeoutOrNull(1_000) { UploadWorker(api, tier, SpeedSampler()).run() }
-        assertTrue("requests=${requests.get()}", requests.get() in 1..19)
+        assertTrue("requests=${requests.get()}", requests.get() in 1..8)
     }
 }
