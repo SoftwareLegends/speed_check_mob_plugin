@@ -93,8 +93,6 @@ internal class TestOrchestrator(
                     stateFlow.value = SpeedTestState.MeasuringPing(samples, median)
                 }
             ).run()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
         } catch (e: Exception) {
             // Cancellation is not a failure: no Error state (FAS-322).
             if (e is CancellationException) throw e
@@ -108,8 +106,6 @@ internal class TestOrchestrator(
         stateFlow.value = SpeedTestState.Probing
         return try {
             ProbeEngine(downloadApi).run()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
         } catch (e: Exception) {
             // Cancellation is not a failure: no Error state (FAS-322).
             if (e is CancellationException) throw e
@@ -132,8 +128,6 @@ internal class TestOrchestrator(
                 reportIntervalMs = config.reportIntervalMs,
                 onState = { stateFlow.value = it }
             ).run()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
         } catch (e: Exception) {
             // Cancellation is not a failure: no Error state (FAS-322).
             if (e is CancellationException) throw e
@@ -155,8 +149,6 @@ internal class TestOrchestrator(
                 reportIntervalMs = config.reportIntervalMs,
                 onState = { stateFlow.value = it }
             ).run()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
         } catch (e: Exception) {
             // Cancellation is not a failure: no Error state (FAS-322).
             if (e is CancellationException) throw e
