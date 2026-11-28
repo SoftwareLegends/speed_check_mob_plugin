@@ -63,6 +63,13 @@ data class SpeedTestConfig(
         }
     }
 
+    /** Same as the generated data-class toString, but the password is masked so logs never leak it. */
+    override fun toString(): String =
+        "SpeedTestConfig(baseUrl=$baseUrl, username=$username, password=${if (password == null) "null" else "***"}, " +
+            "pingTimeoutMs=$pingTimeoutMs, downloadTimeoutMs=$downloadTimeoutMs, uploadTimeoutMs=$uploadTimeoutMs, " +
+            "requestTimeoutMs=$requestTimeoutMs, overallTimeoutMs=$overallTimeoutMs, protocol=$protocol, " +
+            "reportIntervalMs=$reportIntervalMs)"
+
     companion object {
         const val DEFAULT_REPORT_INTERVAL_MS = 200L
         const val MIN_REPORT_INTERVAL_MS = 100L
