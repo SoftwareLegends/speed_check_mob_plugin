@@ -25,7 +25,13 @@ data class SpeedTestConfig(
     val requestTimeoutMs: Long = 30_000,
     val overallTimeoutMs: Long = 120_000,
     val protocol: SpeedTestProtocol = SpeedTestProtocol.HTTP_1_1,
-)
+) {
+    /** Same as the generated data-class toString, but the password is masked so logs never leak it. */
+    override fun toString(): String =
+        "SpeedTestConfig(baseUrl=$baseUrl, username=$username, password=${if (password == null) "null" else "***"}, " +
+            "pingTimeoutMs=$pingTimeoutMs, downloadTimeoutMs=$downloadTimeoutMs, uploadTimeoutMs=$uploadTimeoutMs, " +
+            "requestTimeoutMs=$requestTimeoutMs, overallTimeoutMs=$overallTimeoutMs, protocol=$protocol)"
+}
 
 /** HTTP protocol used for measurement calls. */
 enum class SpeedTestProtocol { HTTP_1_1, HTTP_2, H2_PRIOR_KNOWLEDGE }
