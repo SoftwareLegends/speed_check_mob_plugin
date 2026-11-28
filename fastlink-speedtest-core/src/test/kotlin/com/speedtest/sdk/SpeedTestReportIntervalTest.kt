@@ -52,6 +52,8 @@ class SpeedTestReportIntervalTest {
                 baseUrl = server.url("/").toString().removeSuffix("/"),
                 downloadTimeoutMs = 3_000,
                 reportIntervalMs = 500,
+                // The mock server speaks h2c only; the SDK default is HTTP/1.1 since FAS-321.
+                protocol = SpeedTestProtocol.H2_PRIOR_KNOWLEDGE,
             )
         )
         val reports = mutableListOf<SpeedTestState.Downloading>()
