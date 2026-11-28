@@ -33,7 +33,7 @@ class SpeedTestReportIntervalTest {
                         .setResponseCode(206)
                         .setHeader("Content-Range", "bytes 0-65535/1048576")
                         .setBody(Buffer().write(ByteArray(65_536)))
-                        .throttleBody(1_024, 100, TimeUnit.MILLISECONDS)
+                        .throttleBody(8_192, 100, TimeUnit.MILLISECONDS)
                 }
             }
             start()
@@ -52,6 +52,7 @@ class SpeedTestReportIntervalTest {
                 baseUrl = server.url("/").toString().removeSuffix("/"),
                 downloadTimeoutMs = 3_000,
                 reportIntervalMs = 500,
+                protocol = SpeedTestProtocol.H2_PRIOR_KNOWLEDGE,
             )
         )
         val reports = mutableListOf<SpeedTestState.Downloading>()
