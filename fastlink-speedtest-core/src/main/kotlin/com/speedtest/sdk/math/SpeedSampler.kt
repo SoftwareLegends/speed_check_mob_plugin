@@ -45,7 +45,8 @@ class SpeedSampler {
 
         if (deltaTime <= 0) return samples.lastOrNull()?.speedMbps ?: 0.0
 
-        val rawSpeedMbps = (deltaBytes * 8.0) / (deltaTime * 1000.0)
+        // deltaBytes can be negative when a failed upload's bytes are taken back.
+        val rawSpeedMbps = ((deltaBytes * 8.0) / (deltaTime * 1000.0)).coerceAtLeast(0.0)
         val smoothedSpeed = ewmaFilter.update(rawSpeedMbps)
 
         samples.add(SpeedSample(smoothedSpeed, now))
@@ -75,6 +76,8 @@ class SpeedSampler {
      * Check if speed has been stable for at least [holdMs] milliseconds.
      */
     fun isStable(holdMs: Long = 3000): Boolean {
+        // Nothing transferred yet (peak 0) is not "stable", it is a stall.
+        if (peakMbps <= 0.0) return false
         if (!wasStable) return false
         return (System.currentTimeMillis() - stableSinceMs) >= holdMs
     }

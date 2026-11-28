@@ -96,6 +96,16 @@ val download = client.runDownloadOnly()                   // PhaseResult
 val upload   = client.runUploadOnly(probeMbps = 50.0)     // PhaseResult
 ```
 
+State and lifecycle rules:
+
+- **One test at a time per client.** Calling any `run*()` while a test is running throws
+  `IllegalStateException("... already running ...")` and does not disturb the running test.
+- **`cancel()`** cancels the running test (including in-flight HTTP calls). The `run*()` call
+  throws `CancellationException`, and the final state is `Idle`. No `Error` state is emitted for a cancel.
+- **Terminal states:** `runFullTest()` ends in `Finished` or `Error`. The single-phase runs
+  (`runPingOnly` / `runDownloadOnly` / `runUploadOnly`) end in `Idle` on success (use the returned
+  value) or `Error` on failure.
+
 ---
 
 ## 3. Using `speedtest-ui` (drop-in Compose screen)

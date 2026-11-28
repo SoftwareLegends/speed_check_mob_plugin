@@ -59,6 +59,17 @@ So at any instant, `totalBytes` represents the **total bytes transferred across 
 connections combined**. We never look at any single worker on its own — the throughput we
 care about is the *aggregate* throughput of the connection.
 
+Only successful transfers count (FAS-320):
+
+- An upload that gets a non-2xx response has its bytes **taken back** from `totalBytes`
+  (the live gauge may dip for one sample; the raw speed is clamped at 0). The phase fails
+  with `SpeedTestException(NO_DATA_TRANSFERRED)` if the server accepted no upload at all.
+- HTTP 401/403 on `/health` or `/upload` fails the phase at once with
+  `SpeedTestException(AUTH_FAILED)`; retrying cannot fix wrong credentials.
+- A non-2xx `/health` response is not an RTT sample; a non-2xx `/api/files` response makes
+  the SDK use the built-in `KNOWN_FILE_SIZES`.
+- `CountingRequestBody` reports each byte once, even if OkHttp writes the body again on a retry.
+
 ---
 
 ## 3. Step 2 — Convert bytes to Mbps every 200 ms

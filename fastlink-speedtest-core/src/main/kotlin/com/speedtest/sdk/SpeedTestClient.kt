@@ -10,6 +10,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * Main entry point for the SpeedTest SDK.
@@ -33,95 +34,102 @@ class SpeedTestClient(private val config: SpeedTestConfig) {
     val state: StateFlow<SpeedTestState> = _state.asStateFlow()
 
     private val orchestrator = TestOrchestrator(config, _state)
+
+    /** One test at a time per client; a second run* call fails fast instead of racing the first. */
+    private val runLock = Mutex()
+
+    @Volatile
     private var testJob: Job? = null
 
     /**
      * Run a full speed test: prewarm -> ping -> probe -> download -> upload.
+     * Ends in [SpeedTestState.Finished], [SpeedTestState.Error], or [SpeedTestState.Idle] if cancelled.
      * @return The complete test result
      * @throws CancellationException if cancelled via [cancel]
+     * @throws IllegalStateException if a test is already running on this client
      */
-    suspend fun runFullTest(): SpeedTestResult {
-        SdkLogger.d(TAG, "runFullTest() called — baseUrl=${config.baseUrl}")
-        _state.value = SpeedTestState.Idle
-        return coroutineScope {
-            val job = coroutineContext.job
-            testJob = job
-            try {
-                val result = orchestrator.runFullTest()
-                SdkLogger.d(TAG, "runFullTest() complete — DL=${result.download.finalMbps} Mbps, UL=${result.upload.finalMbps} Mbps, Ping=${result.ping.avg} ms")
-                result
-            } finally {
-                PayloadCache.clear()
-                testJob = null
-            }
-        }
+    suspend fun runFullTest(): SpeedTestResult = runExclusive("runFullTest", clearPayloads = true) {
+        val result = orchestrator.runFullTest()
+        SdkLogger.d(TAG, "runFullTest() complete — DL=${result.download.finalMbps} Mbps, UL=${result.upload.finalMbps} Mbps, Ping=${result.ping.avg} ms")
+        result
     }
 
     /**
      * Run only the ping measurement phase.
+     * Ends in [SpeedTestState.Idle] on success or cancel, [SpeedTestState.Error] on failure.
+     * @throws IllegalStateException if a test is already running on this client
      */
-    suspend fun runPingOnly(): PingStats {
-        SdkLogger.d(TAG, "runPingOnly() called")
-        _state.value = SpeedTestState.Idle
-        return coroutineScope {
-            testJob = coroutineContext.job
-            try {
-                _state.value = SpeedTestState.Connecting
-                val result = orchestrator.runPing()
-                SdkLogger.d(TAG, "runPingOnly() complete — avg=${result.avg} ms, jitter=${result.jitter} ms")
-                result
-            } finally {
-                testJob = null
-            }
-        }
+    suspend fun runPingOnly(): PingStats = runExclusive("runPingOnly", clearPayloads = false, idleOnSuccess = true) {
+        _state.value = SpeedTestState.Connecting
+        val result = orchestrator.runPing()
+        SdkLogger.d(TAG, "runPingOnly() complete — avg=${result.avg} ms, jitter=${result.jitter} ms")
+        result
     }
 
     /**
      * Run only the download measurement phase.
+     * Ends in [SpeedTestState.Idle] on success or cancel, [SpeedTestState.Error] on failure.
      * @param probeMbps Optional pre-determined probe speed. If null, a probe will be run.
+     * @throws IllegalStateException if a test is already running on this client
      */
-    suspend fun runDownloadOnly(probeMbps: Double? = null): PhaseResult {
-        _state.value = SpeedTestState.Idle
-        return coroutineScope {
-            testJob = coroutineContext.job
-            try {
-                _state.value = SpeedTestState.Connecting
-                val probeResult = probeMbps ?: orchestrator.runProbe()
-                val tier = TierSelector.pickTier(probeResult)
-                orchestrator.runDownload(tier, config.downloadTimeoutMs)
-            } finally {
-                testJob = null
-            }
-        }
+    suspend fun runDownloadOnly(probeMbps: Double? = null): PhaseResult = runExclusive("runDownloadOnly", clearPayloads = false, idleOnSuccess = true) {
+        _state.value = SpeedTestState.Connecting
+        val probeResult = probeMbps ?: orchestrator.runProbe()
+        val tier = TierSelector.pickTier(probeResult)
+        orchestrator.runDownload(tier, config.downloadTimeoutMs)
     }
 
     /**
      * Run only the upload measurement phase.
+     * Ends in [SpeedTestState.Idle] on success or cancel, [SpeedTestState.Error] on failure.
      * @param probeMbps Optional pre-determined probe speed. If null, a probe will be run.
+     * @throws IllegalStateException if a test is already running on this client
      */
-    suspend fun runUploadOnly(probeMbps: Double? = null): PhaseResult {
-        _state.value = SpeedTestState.Idle
-        return coroutineScope {
-            testJob = coroutineContext.job
-            try {
-                _state.value = SpeedTestState.Connecting
-                val probeResult = probeMbps ?: orchestrator.runProbe()
-                val tier = TierSelector.pickTier(probeResult * 0.6)
-                orchestrator.runUpload(tier, config.uploadTimeoutMs)
-            } finally {
-                PayloadCache.clear()
-                testJob = null
-            }
-        }
+    suspend fun runUploadOnly(probeMbps: Double? = null): PhaseResult = runExclusive("runUploadOnly", clearPayloads = true, idleOnSuccess = true) {
+        _state.value = SpeedTestState.Connecting
+        val probeResult = probeMbps ?: orchestrator.runProbe()
+        val tier = TierSelector.pickTier(probeResult * 0.6)
+        orchestrator.runUpload(tier, config.uploadTimeoutMs)
     }
 
     /**
-     * Cancel a running test.
+     * Cancel a running test. The run* call throws [CancellationException] and the final state is
+     * [SpeedTestState.Idle] (no [SpeedTestState.Error] is emitted for a cancel).
      */
     fun cancel() {
         SdkLogger.d(TAG, "cancel() called")
         testJob?.cancel()
         _state.value = SpeedTestState.Idle
+    }
+
+    private suspend fun <T> runExclusive(
+        name: String,
+        clearPayloads: Boolean,
+        idleOnSuccess: Boolean = false,
+        block: suspend () -> T,
+    ): T {
+        // Check before touching state, so a rejected call does not disturb the running test.
+        check(runLock.tryLock()) { "$name: a speed test is already running on this client; call cancel() first" }
+        try {
+            SdkLogger.d(TAG, "$name() called — baseUrl=${config.baseUrl}")
+            _state.value = SpeedTestState.Idle
+            return coroutineScope {
+                testJob = coroutineContext.job
+                try {
+                    // Single-phase runs have no Finished state: they end in Idle (terminal, documented).
+                    block().also { if (idleOnSuccess) _state.value = SpeedTestState.Idle }
+                } catch (e: CancellationException) {
+                    // Workers are done once coroutineScope unwinds, so nothing can overwrite this.
+                    _state.value = SpeedTestState.Idle
+                    throw e
+                } finally {
+                    if (clearPayloads) PayloadCache.clear()
+                    testJob = null
+                }
+            }
+        } finally {
+            runLock.unlock()
+        }
     }
 
     companion object {
