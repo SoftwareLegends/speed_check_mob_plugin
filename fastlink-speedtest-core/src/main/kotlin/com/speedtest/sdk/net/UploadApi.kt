@@ -21,7 +21,7 @@ class UploadApi(
      * @throws HttpStatusException on a non-2xx response; [com.speedtest.sdk.SpeedTestException]
      *   with reason AUTH_FAILED on 401/403
      */
-    fun upload(body: CountingRequestBody): Int {
+    suspend fun upload(body: CountingRequestBody): Int {
         val request = Request.Builder()
             .url("$baseUrl/upload")
             .header("X-Speedcheck-Light", "1")
@@ -30,7 +30,8 @@ class UploadApi(
             .post(body)
             .build()
 
-        client.newCall(request).execute().use { response ->
+        // Cancellable: cancelling the worker coroutine aborts the in-flight upload (FAS-322).
+        client.newCall(request).await().use { response ->
             if (!response.isSuccessful) throw httpFailure("POST /upload", response.code)
             return response.code
         }

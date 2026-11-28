@@ -83,7 +83,7 @@ class SpeedTestApiClientTest {
 
         val payload = ByteArray(512)
         val body = CountingRequestBody(payload) { }
-        val code = uploadApi.upload(body)
+        val code = kotlinx.coroutines.runBlocking { uploadApi.upload(body) }
 
         assertEquals(204, code)
         val request = server.takeRequest()
