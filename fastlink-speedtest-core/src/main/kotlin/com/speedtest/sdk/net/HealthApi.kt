@@ -28,15 +28,20 @@ class HealthApi(
 
     /**
      * Send a GET /health request and return the RTT in milliseconds.
+     *
+     * @param callTimeoutMs Optional hard deadline for the whole call (connect + response); the call
+     *   fails with an IOException when exceeded. Null keeps the client's per-request timeouts.
      */
-    fun pingHealth(): Int {
+    fun pingHealth(callTimeoutMs: Long? = null): Int {
         val request = Request.Builder()
             .url("$baseUrl/health")
             .get()
             .build()
 
+        val call = client.newCall(request)
+        if (callTimeoutMs != null) call.timeout().timeout(callTimeoutMs.coerceAtLeast(1), java.util.concurrent.TimeUnit.MILLISECONDS)
         val startNanos = System.nanoTime()
-        client.newCall(request).execute().use { response ->
+        call.execute().use { response ->
             response.body?.string() // consume body
             val elapsedNanos = System.nanoTime() - startNanos
             return (elapsedNanos / 1_000_000).toInt()

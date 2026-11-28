@@ -82,6 +82,16 @@ class TimeoutAndBackoffTest {
     }
 
     @Test
+    fun `ping budget holds when a single warmup request is slower than the budget`() = runBlocking {
+        serve(delayMs = 3_000)
+        val api = HealthApi(SpeedTestApiClient.create(SpeedTestConfig(baseUrl = baseUrl())), baseUrl())
+        val start = System.currentTimeMillis()
+        PingEngine(api, maxMs = 2_000).run()
+        val elapsed = System.currentTimeMillis() - start
+        assertTrue("took $elapsed ms", elapsed < 2_500)
+    }
+
+    @Test
     fun `download worker with unknown files makes no requests and errors`() = runBlocking {
         serve()
         val api = DownloadApi(SpeedTestApiClient.create(SpeedTestConfig(baseUrl = baseUrl())), baseUrl())

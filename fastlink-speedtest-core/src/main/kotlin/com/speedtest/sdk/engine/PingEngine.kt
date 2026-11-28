@@ -35,7 +35,9 @@ class PingEngine(
             if (!isActive) return@withContext emptyPingStats()
             if (System.currentTimeMillis() - startTime >= warmupMaxMs) return@repeat
             try {
-                val rtt = healthApi.pingHealth()
+                // Hard deadline: warmup cap and overall budget, whichever is nearer.
+                val remaining = minOf(warmupMaxMs, maxMs) - (System.currentTimeMillis() - startTime)
+                val rtt = healthApi.pingHealth(callTimeoutMs = remaining)
                 SdkLogger.d(TAG, "Warmup ${i + 1}/5 — RTT=${rtt} ms")
             } catch (e: Exception) {
                 SdkLogger.w(TAG, "Warmup ${i + 1}/5 failed: ${e.message}")
@@ -57,11 +59,11 @@ class PingEngine(
 
             // Take a sample
             val rtt = try {
-                healthApi.pingHealth()
+                healthApi.pingHealth(callTimeoutMs = maxMs - elapsed)
             } catch (_: Exception) {
                 if (!coroutineContext.isActive) break
                 errorBackoff.wait()
-                continue
+                continue // loop head re-checks the maxMs budget
             }
             errorBackoff.onSuccess()
             samples.add(rtt)
