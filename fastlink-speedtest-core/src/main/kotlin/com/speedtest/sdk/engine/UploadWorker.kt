@@ -9,6 +9,7 @@ import com.speedtest.sdk.net.isAuthFailure
 import com.speedtest.sdk.net.UploadApi
 import com.speedtest.sdk.util.PayloadCache
 import com.speedtest.sdk.util.SdkLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -58,6 +59,7 @@ class UploadWorker(
                     SdkLogger.d(TAG, "Adaptive resize: ${prevSize / 1024}KB -> ${payloadSize / 1024}KB (duration=${duration}ms)")
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 // The server rejected this upload: its bytes do not count toward throughput.
                 if (e is HttpStatusException || e is SpeedTestException) {
                     body?.let { sampler.totalBytes.addAndGet(-it.countedBytes) }
