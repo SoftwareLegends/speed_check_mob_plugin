@@ -56,35 +56,59 @@ function block(indent: string, lines: string[]): string[] {
   return [indent + BEGIN, ...lines.map((l) => indent + l), indent + END];
 }
 
+/** Removes every generated block (also hand-duplicated ones). */
 function stripBlock(src: string): string {
   const lines = src.split('\n');
-  const start = lines.findIndex((l) => l.trim() === BEGIN);
-  const end = lines.findIndex((l, i) => i > start && l.trim() === END);
-  if (start < 0 || end < 0) return src;
-  lines.splice(start, end - start + 1);
-  return lines.join('\n');
+  for (;;) {
+    const start = lines.findIndex((l) => l.trim() === BEGIN);
+    const end = lines.findIndex((l, i) => i > start && l.trim() === END);
+    if (start < 0 || end < 0) return lines.join('\n');
+    lines.splice(start, end - start + 1);
+  }
 }
 
-/** Index of the line that opens `<name> {` at or after `from`, or -1. */
-function findOpen(lines: string[], name: string, from = 0): number {
+/** Index of the line that opens `<name> {` in [from, to), or -1. */
+function findOpen(lines: string[], name: string, from = 0, to = lines.length): number {
   const re = new RegExp(`^\\s*${name}\\s*\\{`);
-  for (let i = from; i < lines.length; i++) if (re.test(lines[i])) return i;
+  for (let i = from; i < to; i++) if (re.test(lines[i])) return i;
   return -1;
 }
+
+/** Index of the line holding the `}` that closes the block opened on line `open` (or the last line). */
+function findClose(lines: string[], open: number): number {
+  let depth = 0;
+  for (let i = open; i < lines.length; i++) {
+    const code = lines[i].replace(/\/\/.*$/, '');
+    for (const ch of code) {
+      if (ch === '{') depth++;
+      else if (ch === '}' && --depth === 0) return i;
+    }
+  }
+  return lines.length - 1;
+}
+
+const isComment = (line: string) => /^\s*(\/\/|\/\*|\*)/.test(line);
 
 function indentOf(line: string): string {
   return /^\s*/.exec(line)![0];
 }
 
-/** Adds the JitPack repo to allprojects.repositories. Idempotent; no-op if jitpack is already declared outside our block. */
+/**
+ * Adds the JitPack repo to allprojects.repositories. Idempotent. No-op only when an uncommented
+ * jitpack.io line already sits inside allprojects.repositories (buildscript repos do not count:
+ * they resolve Gradle plugins, not the app's dependencies).
+ */
 export function addJitpackRepo(src: string): string {
   const clean = stripBlock(src);
-  if (/jitpack\.io/.test(clean)) return clean;
   const repoLine = `maven { url '${JITPACK_URL}' }`;
   const lines = clean.split('\n');
   const all = findOpen(lines, 'allprojects');
-  const repos = all >= 0 ? findOpen(lines, 'repositories', all) : -1;
+  const allEnd = all >= 0 ? findClose(lines, all) : -1;
+  const repos = all >= 0 ? findOpen(lines, 'repositories', all + 1, allEnd) : -1;
   if (repos >= 0) {
+    const reposEnd = findClose(lines, repos);
+    const declared = lines.slice(repos, reposEnd + 1).some((l) => !isComment(l) && /jitpack\.io/.test(l));
+    if (declared) return clean;
     const outer = indentOf(lines[repos]);
     const next = lines[repos + 1] ?? '';
     const inner = next.trim() && indentOf(next).length > outer.length ? indentOf(next) : outer + '    ';

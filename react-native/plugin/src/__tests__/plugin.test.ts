@@ -144,6 +144,37 @@ describe('gradle helpers', () => {
     expect(addJitpackRepo(src)).toBe(src);
   });
 
+  it('still adds JitPack to allprojects when it is only declared in buildscript.repositories', () => {
+    const src = PROJECT_GRADLE.replace(
+      'mavenCentral()\n    }\n    dependencies',
+      "mavenCentral()\n        maven { url 'https://www.jitpack.io' }\n    }\n    dependencies",
+    );
+    const out = addJitpackRepo(src);
+    const allprojects = out.slice(out.indexOf('allprojects'));
+    expect(allprojects).toContain("maven { url 'https://jitpack.io' }");
+    expect(addJitpackRepo(out)).toBe(out);
+  });
+
+  it('ignores a commented-out jitpack line', () => {
+    const src = PROJECT_GRADLE.replace('mavenCentral()\n    }\n}', "mavenCentral()\n        // maven { url 'https://jitpack.io' }\n    }\n}");
+    expect(count(addJitpackRepo(src), "\n        maven { url 'https://jitpack.io' }")).toBe(1);
+  });
+
+  it('does not use a repositories block outside allprojects', () => {
+    const src = 'allprojects {\n    group = "x"\n}\n\nsubprojects {\n    repositories {\n        google()\n    }\n}\n';
+    const out = addJitpackRepo(src);
+    expect(out.startsWith(src)).toBe(true); // original untouched, new allprojects block appended
+    expect(count(out, 'https://jitpack.io')).toBe(1);
+  });
+
+  it('removes hand-duplicated generated blocks', () => {
+    const once = addJitpackRepo(PROJECT_GRADLE);
+    const lines = once.split('\n');
+    const b = lines.findIndex((l) => l.includes('@generated begin'));
+    lines.splice(b, 0, ...lines.slice(b, b + 3));
+    expect(addJitpackRepo(lines.join('\n'))).toBe(once);
+  });
+
   it('appends allprojects/dependencies blocks when missing', () => {
     expect(count(addJitpackRepo('buildscript {}\n'), 'https://jitpack.io')).toBe(1);
     expect(count(addJitpackRepo(addJitpackRepo('buildscript {}\n')), 'https://jitpack.io')).toBe(1);
