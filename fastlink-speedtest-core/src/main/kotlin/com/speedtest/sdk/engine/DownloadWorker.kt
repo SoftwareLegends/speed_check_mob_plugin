@@ -24,13 +24,19 @@ class DownloadWorker(
 
     suspend fun run() = withContext(Dispatchers.IO) {
         val buffer = ByteArray(8192)
+        // Skip files the server does not list; fail instead of busy-looping when none is left.
+        val usableFiles = tier.files.filter { fileSizes.containsKey(it) }
+        if (usableFiles.isEmpty()) {
+            throw IllegalStateException("No downloadable files: none of ${tier.files} is in the server file list")
+        }
+        val backoff = Backoff()
 
         while (coroutineContext.isActive) {
             try {
                 // Pick file round-robin
-                val idx = fileIndex.getAndIncrement() % tier.files.size
-                val fileName = tier.files[idx]
-                val fileSize = fileSizes[fileName] ?: continue
+                val idx = fileIndex.getAndIncrement() .mod(usableFiles.size)
+                val fileName = usableFiles[idx]
+                val fileSize = fileSizes.getValue(fileName)
 
                 // Random byte range
                 val maxStart = fileSize - tier.dlChunk
@@ -44,8 +50,10 @@ class DownloadWorker(
                         sampler.totalBytes.addAndGet(bytesRead.toLong())
                     }
                 }
+                backoff.onSuccess()
             } catch (e: Exception) {
                 if (!coroutineContext.isActive) break
+                backoff.wait()
             }
         }
     }

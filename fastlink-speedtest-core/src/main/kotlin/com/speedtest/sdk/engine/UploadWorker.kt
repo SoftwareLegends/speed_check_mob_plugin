@@ -9,8 +9,6 @@ import com.speedtest.sdk.net.isAuthFailure
 import com.speedtest.sdk.net.UploadApi
 import com.speedtest.sdk.util.PayloadCache
 import com.speedtest.sdk.util.ClientLogger
-import com.speedtest.sdk.util.SdkLogger
-import com.speedtest.sdk.SpeedTestLogLevel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -27,7 +25,7 @@ internal class UploadWorker(
     private val tier: Tier,
     private val sampler: SpeedSampler,
     private val payloadCache: PayloadCache,
-    private val logger: ClientLogger = SdkLogger.forConfig(SpeedTestLogLevel.NONE, null),
+    private val logger: ClientLogger,
     /** Called with the size of each upload the server accepted (2xx). */
     private val onConfirmed: (bytes: Long) -> Unit = {},
     /** Called with the error of each failed upload request. */
@@ -38,6 +36,7 @@ internal class UploadWorker(
 
     suspend fun run() = withContext(Dispatchers.IO) {
         var payloadSize = tier.ulChunk
+        val backoff = Backoff()
 
         while (coroutineContext.isActive) {
             var body: CountingRequestBody? = null
@@ -48,9 +47,11 @@ internal class UploadWorker(
                 }
 
                 val startTime = System.currentTimeMillis()
-                uploadApi.upload(body)
+                val code = uploadApi.upload(body)
+                if (code !in 200..299) throw java.io.IOException("Upload failed with HTTP $code")
                 onConfirmed(body.countedBytes)
                 val duration = System.currentTimeMillis() - startTime
+                backoff.onSuccess()
 
                 // Adaptive sizing
                 payloadSize = when {
@@ -71,6 +72,7 @@ internal class UploadWorker(
                 val prevSize = payloadSize
                 payloadSize = max(payloadSize / 2, floorSize)
                 logger.w(TAG, "Upload failed, resize ${prevSize / 1024}KB -> ${payloadSize / 1024}KB: ${e.message}")
+                backoff.wait()
             }
         }
     }

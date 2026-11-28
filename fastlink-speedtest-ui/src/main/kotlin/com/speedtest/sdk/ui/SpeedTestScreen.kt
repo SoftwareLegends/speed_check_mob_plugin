@@ -77,22 +77,24 @@ fun SpeedTestScreen(
             Spacer(Modifier.weight(1f))
 
             AnimatedContent(
-                targetState = state::class,
+                targetState = state,
                 transitionSpec = {
                     (fadeIn(animationSpec = tween(400)) togetherWith
                         fadeOut(animationSpec = tween(200)))
                 },
+                // Animate only when the state type changes; progress updates within a phase recompose in place.
+                contentKey = { it::class },
                 label = "stateSwitch",
-            ) { targetClass ->
-                key(targetClass) { Column(
+            ) { target ->
+                Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     StateContent(
-                        state = state,
+                        state = target,
                         onStart = { viewModel.startTest() },
                     )
-                } }
+                }
             }
 
             Spacer(Modifier.weight(1f))

@@ -5,8 +5,6 @@ import com.speedtest.sdk.model.PingStats
 import com.speedtest.sdk.net.HealthApi
 import com.speedtest.sdk.net.isAuthFailure
 import com.speedtest.sdk.util.ClientLogger
-import com.speedtest.sdk.util.SdkLogger
-import com.speedtest.sdk.SpeedTestLogLevel
 import com.speedtest.sdk.SpeedTestException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -19,27 +17,32 @@ import kotlin.coroutines.coroutineContext
  * Measures latency to the speed test server.
  *
  * Algorithm:
- * 1. Pre-warm with 5 HEAD requests (discarded)
+ * 1. Pre-warm with up to 5 GET requests (discarded), capped at [warmupMaxMs]; counts inside [maxMs]
  * 2. Sample GET /health RTTs
  * 3. Early-stop when stable for 2.5s with >= 12 samples
  * 4. Hard-stop at 5s
  */
 internal class PingEngine(
     private val healthApi: HealthApi,
-    private val logger: ClientLogger = SdkLogger.forConfig(SpeedTestLogLevel.NONE, null),
+    private val logger: ClientLogger,
     private val maxMs: Long = 5000,
     private val stableHoldMs: Long = 2500,
     private val minSamples: Int = 12,
+    private val warmupMaxMs: Long = 1000,
     private val onSample: ((List<Int>, Int) -> Unit)? = null,
 ) {
 
     suspend fun run(): PingStats = withContext(Dispatchers.IO) {
+        val startTime = System.currentTimeMillis()
         // 1. Warmup: 5 sequential GET /health, discard results
         logger.d(TAG, "Starting warmup — 5 GET /health requests")
         repeat(5) { i ->
             ensureActive()
+            if (System.currentTimeMillis() - startTime >= warmupMaxMs) return@repeat
             try {
-                healthApi.pingHealth()
+                // Hard deadline: warmup cap and overall budget, whichever is nearer.
+                val remaining = minOf(warmupMaxMs, maxMs) - (System.currentTimeMillis() - startTime)
+                healthApi.pingHealth(callTimeoutMs = remaining)
             } catch (e: Exception) {
                 if (e is CancellationException || e.isAuthFailure()) throw e
                 logger.w(TAG, "Warmup ${i + 1}/5 failed: ${e.message}")
@@ -49,7 +52,7 @@ internal class PingEngine(
 
         // 2. Sample loop
         val samples = mutableListOf<Int>()
-        val startTime = System.currentTimeMillis()
+        val errorBackoff = Backoff()
         var bestMedian = Double.MAX_VALUE
         var stableSince = 0L
         var lastError: Exception? = null
@@ -62,13 +65,15 @@ internal class PingEngine(
 
             // Take a sample
             val rtt = try {
-                healthApi.pingHealth()
+                healthApi.pingHealth(callTimeoutMs = maxMs - elapsed)
             } catch (e: Exception) {
                 if (e is CancellationException || e.isAuthFailure()) throw e
                 logger.w(TAG, "Ping sample discarded: ${e.message}")
                 lastError = e
-                continue
+                errorBackoff.wait()
+                continue // loop head re-checks the maxMs budget
             }
+            errorBackoff.onSuccess()
             samples.add(rtt)
 
             val currentMedian = PingCalculator.median(samples).toInt()
@@ -98,6 +103,7 @@ internal class PingEngine(
             }
         }
 
+        coroutineContext.ensureActive()
         if (samples.isEmpty()) {
             logger.w(TAG, "No ping samples collected")
             throw SpeedTestException(
