@@ -21,7 +21,7 @@ internal class TestOrchestrator(
     private val payloadCache: PayloadCache,
     private val logger: ClientLogger,
 ) {
-    private val httpClient = SpeedTestApiClient.create(config)
+    private val httpClient = SpeedTestApiClient.create(config, logger)
     private val healthApi = HealthApi(httpClient, config.baseUrl)
     private val filesApi = FilesApi(httpClient, config.baseUrl)
     private val downloadApi = DownloadApi(httpClient, config.baseUrl)
@@ -91,6 +91,7 @@ internal class TestOrchestrator(
         return try {
             PingEngine(
                 healthApi = healthApi,
+                logger = logger,
                 maxMs = config.pingTimeoutMs,
                 onSample = { samples, median ->
                     stateFlow.value = SpeedTestState.MeasuringPing(samples, median)
@@ -108,7 +109,7 @@ internal class TestOrchestrator(
     suspend fun runProbe(): Double {
         stateFlow.value = SpeedTestState.Probing
         return try {
-            ProbeEngine(downloadApi).run()
+            ProbeEngine(downloadApi, logger).run()
         } catch (e: Exception) {
             // Cancellation is not a failure: no Error state (FAS-322).
             if (e is CancellationException) throw e
@@ -127,6 +128,7 @@ internal class TestOrchestrator(
                 downloadApi = downloadApi,
                 tier = tier,
                 fileSizes = filesSizeMap,
+                logger = logger,
                 maxMs = maxMs,
                 reportIntervalMs = config.reportIntervalMs,
                 onState = { stateFlow.value = it }
@@ -148,6 +150,7 @@ internal class TestOrchestrator(
             UploadEngine(
                 uploadApi = uploadApi,
                 tier = tier,
+                logger = logger,
                 maxMs = maxMs,
                 reportIntervalMs = config.reportIntervalMs,
                 payloadCache = payloadCache,

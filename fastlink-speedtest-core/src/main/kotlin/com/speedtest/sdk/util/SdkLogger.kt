@@ -30,48 +30,16 @@ internal object PrintlnLogSink : LogSink {
  * Internal SDK logger. All debug logs use the tag "SpeedTestSDK".
  */
 internal object SdkLogger {
-    private const val TAG = "SpeedTestSDK"
-
     @Volatile
     internal var sink: LogSink = AndroidLogSink
 
-    @Volatile
-    private var level: SpeedTestLogLevel = SpeedTestLogLevel.NONE
-
-    @Volatile
-    private var clientLogger: SpeedTestLogger? = null
-
-    fun configure(logLevel: SpeedTestLogLevel, logger: SpeedTestLogger?) {
-        level = logLevel
-        clientLogger = logger
-    }
-
     fun reset() {
-        level = SpeedTestLogLevel.NONE
-        clientLogger = null
         sink = AndroidLogSink
-    }
-
-    fun d(subtag: String, message: String) {
-        log(SpeedTestLogLevel.DEBUG, Log.DEBUG, subtag, message, null)
-    }
-
-    fun w(subtag: String, message: String, throwable: Throwable? = null) {
-        log(SpeedTestLogLevel.DEBUG, Log.WARN, subtag, message, throwable)
-    }
-
-    fun e(subtag: String, message: String, throwable: Throwable? = null) {
-        log(SpeedTestLogLevel.ERROR, Log.ERROR, subtag, message, throwable)
     }
 
     fun forConfig(logLevel: SpeedTestLogLevel, logger: SpeedTestLogger?): ClientLogger =
         ClientLogger(logLevel, logger)
 
-    private fun log(requiredLevel: SpeedTestLogLevel, priority: Int, subtag: String, message: String, throwable: Throwable?) {
-        if (level.ordinal < requiredLevel.ordinal) return
-        val formatted = "[$subtag] $message"
-        clientLogger?.log(priority, TAG, formatted, throwable) ?: sink.log(priority, TAG, formatted, throwable)
-    }
 }
 
 /** Logger bound to one [com.speedtest.sdk.SpeedTestClient] configuration. */
@@ -81,14 +49,14 @@ internal class ClientLogger(
 ) {
     fun d(subtag: String, message: String) = log(SpeedTestLogLevel.DEBUG, Log.DEBUG, subtag, message, null)
     fun w(subtag: String, message: String, throwable: Throwable? = null) =
-        log(SpeedTestLogLevel.DEBUG, Log.WARN, subtag, message, throwable)
+        log(SpeedTestLogLevel.ERROR, Log.WARN, subtag, message, throwable)
     fun e(subtag: String, message: String, throwable: Throwable? = null) =
         log(SpeedTestLogLevel.ERROR, Log.ERROR, subtag, message, throwable)
 
     private fun log(requiredLevel: SpeedTestLogLevel, priority: Int, subtag: String, message: String, throwable: Throwable?) {
-        if (logger != null && logLevel.ordinal >= requiredLevel.ordinal) {
-            logger.log(priority, TAG, "[$subtag] $message", throwable)
-        }
+        if (logLevel.ordinal < requiredLevel.ordinal) return
+        val formatted = "[$subtag] $message"
+        logger?.log(priority, TAG, formatted, throwable) ?: SdkLogger.sink.log(priority, TAG, formatted, throwable)
     }
 
     private companion object { const val TAG = "SpeedTestSDK" }

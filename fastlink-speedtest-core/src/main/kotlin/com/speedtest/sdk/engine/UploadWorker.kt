@@ -8,7 +8,9 @@ import com.speedtest.sdk.net.HttpStatusException
 import com.speedtest.sdk.net.isAuthFailure
 import com.speedtest.sdk.net.UploadApi
 import com.speedtest.sdk.util.PayloadCache
+import com.speedtest.sdk.util.ClientLogger
 import com.speedtest.sdk.util.SdkLogger
+import com.speedtest.sdk.SpeedTestLogLevel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -20,11 +22,12 @@ import kotlin.math.min
 /**
  * A single upload connection that loops posting random payloads with adaptive sizing.
  */
-class UploadWorker(
+internal class UploadWorker(
     private val uploadApi: UploadApi,
     private val tier: Tier,
     private val sampler: SpeedSampler,
-    private val payloadCache: PayloadCache = PayloadCache(),
+    private val payloadCache: PayloadCache,
+    private val logger: ClientLogger = SdkLogger.forConfig(SpeedTestLogLevel.NONE, null),
     /** Called with the size of each upload the server accepted (2xx). */
     private val onConfirmed: (bytes: Long) -> Unit = {},
     /** Called with the error of each failed upload request. */
@@ -67,7 +70,7 @@ class UploadWorker(
                 onFailure(e)
                 val prevSize = payloadSize
                 payloadSize = max(payloadSize / 2, floorSize)
-                SdkLogger.w(TAG, "Upload failed, resize ${prevSize / 1024}KB -> ${payloadSize / 1024}KB: ${e.message}")
+                logger.w(TAG, "Upload failed, resize ${prevSize / 1024}KB -> ${payloadSize / 1024}KB: ${e.message}")
             }
         }
     }

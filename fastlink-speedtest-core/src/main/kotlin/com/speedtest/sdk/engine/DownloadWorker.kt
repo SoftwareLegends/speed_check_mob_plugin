@@ -4,7 +4,6 @@ import com.speedtest.sdk.math.SpeedSampler
 import com.speedtest.sdk.model.Tier
 import com.speedtest.sdk.net.DownloadApi
 import com.speedtest.sdk.net.FilesApi
-import com.speedtest.sdk.util.SdkLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -46,13 +45,9 @@ class DownloadWorker(
                     }
                 }
             } catch (e: Exception) {
-                SdkLogger.w(TAG, "Download chunk failed: ${e.message}")
                 if (!coroutineContext.isActive) break
             }
         }
     }
 
-    companion object {
-        private const val TAG = "DLWorker"
-    }
 }

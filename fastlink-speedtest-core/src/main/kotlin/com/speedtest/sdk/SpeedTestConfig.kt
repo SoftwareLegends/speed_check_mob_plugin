@@ -77,7 +77,7 @@ data class SpeedTestConfig(
 /** HTTP protocol used for measurement calls. */
 enum class SpeedTestProtocol { HTTP_1_1, HTTP_2, H2_PRIOR_KNOWLEDGE }
 
-/** SDK logging verbosity. [NONE] is the default so consumer apps receive no SDK log traffic. */
+/** SDK logging verbosity. [NONE] is the default; [ERROR] forwards warnings and errors; [DEBUG] forwards all SDK events. */
 enum class SpeedTestLogLevel { NONE, ERROR, DEBUG }
 
 /** Optional destination for SDK log events. The priority values match Android's `Log` constants. */

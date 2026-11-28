@@ -1,26 +1,73 @@
 package com.speedtest.sdk
 
-import com.speedtest.sdk.util.SdkLogger
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class ConfigurableLoggingTest {
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun setUp() {
+        server = MockWebServer().apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when {
+                    request.path == "/health" -> MockResponse().setResponseCode(200).setBody("OK")
+                    request.path == "/api/files" -> MockResponse().setResponseCode(200)
+                        .setBody("{\"files\":[{\"name\":\"test-1MB.bin\",\"size\":1048576}]}")
+                    request.path!!.startsWith("/download/") -> MockResponse().setResponseCode(206)
+                        .setHeader("Content-Range", "bytes 0-0/1048576")
+                        .setBody(Buffer().writeByte(1))
+                    request.path == "/upload" -> MockResponse().setResponseCode(204)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            start()
+        }
+    }
+
     @After
-    fun resetLogger() = SdkLogger.reset()
+    fun tearDown() = server.shutdown()
 
     @Test
-    fun `default logging emits no debug lines and debug logging forwards phase boundaries`() {
-        val defaultLines = mutableListOf<String>()
-        SdkLogger.configure(SpeedTestConfig("https://speed.example.com").logLevel) { _, _, message, _ -> defaultLines += message }
-        SdkLogger.d("Orchestrator", "=== Phase: PING ===")
+    fun `default full test sends no debug lines to injected logger`() = runBlocking {
+        val lines = mutableListOf<String>()
 
-        val debugLines = mutableListOf<String>()
-        SdkLogger.configure(SpeedTestLogLevel.DEBUG) { _, _, message, _ -> debugLines += message }
-        SdkLogger.d("Orchestrator", "=== Phase: PING ===")
-        SdkLogger.d("Orchestrator", "Ping complete")
+        SpeedTestClient(testConfig(logger = { _, _, message, _ -> lines += message })).runFullTest()
 
-        assertEquals(emptyList<String>(), defaultLines)
-        assertEquals(listOf("[Orchestrator] === Phase: PING ===", "[Orchestrator] Ping complete"), debugLines)
+        assertEquals(emptyList<String>(), lines)
     }
+
+    @Test
+    fun `debug full test sends phase boundaries without per-sample or per-chunk lines`() = runBlocking {
+        val lines = mutableListOf<String>()
+
+        SpeedTestClient(testConfig(logLevel = SpeedTestLogLevel.DEBUG, logger = { _, _, message, _ -> lines += message })).runFullTest()
+
+        assertTrue(lines.any { it.contains("=== Phase: PING ===") })
+        assertTrue(lines.any { it.contains("=== TEST COMPLETE ===") })
+        assertTrue(lines.none { it.contains("Ping sample") || it.contains("Download chunk failed") })
+    }
+
+    private fun testConfig(
+        logLevel: SpeedTestLogLevel = SpeedTestLogLevel.NONE,
+        logger: SpeedTestLogger,
+    ) = SpeedTestConfig(
+        baseUrl = server.url("/").toString().removeSuffix("/"),
+        pingTimeoutMs = 100,
+        downloadTimeoutMs = 100,
+        uploadTimeoutMs = 100,
+        overallTimeoutMs = 300,
+        reportIntervalMs = 100,
+        logLevel = logLevel,
+        logger = logger,
+    )
 }

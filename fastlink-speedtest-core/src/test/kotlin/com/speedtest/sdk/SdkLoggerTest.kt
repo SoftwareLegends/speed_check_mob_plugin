@@ -24,14 +24,14 @@ class SdkLoggerTest {
     fun `logger routes to injected sink without android Log`() {
         val calls = mutableListOf<LogCall>()
         val exception = RuntimeException("boom")
-        SdkLogger.configure(SpeedTestLogLevel.DEBUG, null)
         SdkLogger.sink = object : LogSink {
             override fun log(priority: Int, tag: String, message: String, throwable: Throwable?) {
                 calls += LogCall(priority, tag, message, throwable)
             }
         }
-        SdkLogger.d("x", "hello")
-        SdkLogger.e("x", "bad", exception)
+        val logger = SdkLogger.forConfig(SpeedTestLogLevel.DEBUG, null)
+        logger.d("x", "hello")
+        logger.e("x", "bad", exception)
 
         assertEquals(2, calls.size)
         assertEquals(android.util.Log.DEBUG, calls[0].priority)

@@ -4,7 +4,9 @@ import com.speedtest.sdk.math.PingCalculator
 import com.speedtest.sdk.model.PingStats
 import com.speedtest.sdk.net.HealthApi
 import com.speedtest.sdk.net.isAuthFailure
+import com.speedtest.sdk.util.ClientLogger
 import com.speedtest.sdk.util.SdkLogger
+import com.speedtest.sdk.SpeedTestLogLevel
 import com.speedtest.sdk.SpeedTestException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -22,8 +24,9 @@ import kotlin.coroutines.coroutineContext
  * 3. Early-stop when stable for 2.5s with >= 12 samples
  * 4. Hard-stop at 5s
  */
-class PingEngine(
+internal class PingEngine(
     private val healthApi: HealthApi,
+    private val logger: ClientLogger = SdkLogger.forConfig(SpeedTestLogLevel.NONE, null),
     private val maxMs: Long = 5000,
     private val stableHoldMs: Long = 2500,
     private val minSamples: Int = 12,
@@ -32,17 +35,17 @@ class PingEngine(
 
     suspend fun run(): PingStats = withContext(Dispatchers.IO) {
         // 1. Warmup: 5 sequential GET /health, discard results
-        SdkLogger.d(TAG, "Starting warmup — 5 GET /health requests")
+        logger.d(TAG, "Starting warmup — 5 GET /health requests")
         repeat(5) { i ->
             ensureActive()
             try {
                 healthApi.pingHealth()
             } catch (e: Exception) {
                 if (e is CancellationException || e.isAuthFailure()) throw e
-                SdkLogger.w(TAG, "Warmup ${i + 1}/5 failed: ${e.message}")
+                logger.w(TAG, "Warmup ${i + 1}/5 failed: ${e.message}")
             }
         }
-        SdkLogger.d(TAG, "Warmup complete, starting sample loop (maxMs=$maxMs, stableHoldMs=$stableHoldMs)")
+        logger.d(TAG, "Warmup complete, starting sample loop (maxMs=$maxMs, stableHoldMs=$stableHoldMs)")
 
         // 2. Sample loop
         val samples = mutableListOf<Int>()
@@ -62,7 +65,7 @@ class PingEngine(
                 healthApi.pingHealth()
             } catch (e: Exception) {
                 if (e is CancellationException || e.isAuthFailure()) throw e
-                SdkLogger.w(TAG, "Ping sample discarded: ${e.message}")
+                logger.w(TAG, "Ping sample discarded: ${e.message}")
                 lastError = e
                 continue
             }
@@ -85,9 +88,8 @@ class PingEngine(
                 if (isStable) {
                     if (stableSince == 0L) stableSince = System.currentTimeMillis()
                     val stableDuration = System.currentTimeMillis() - stableSince
-                    SdkLogger.d(TAG, "Stable for ${stableDuration} ms (need ${stableHoldMs} ms, samples=${samples.size}/${minSamples})")
                     if (stableDuration >= stableHoldMs && samples.size >= minSamples) {
-                        SdkLogger.d(TAG, "Early-stop: stability reached")
+                        logger.d(TAG, "Early-stop: stability reached")
                         break
                     }
                 } else {
@@ -97,7 +99,7 @@ class PingEngine(
         }
 
         if (samples.isEmpty()) {
-            SdkLogger.w(TAG, "No ping samples collected")
+            logger.w(TAG, "No ping samples collected")
             throw SpeedTestException(
                 SpeedTestException.Reason.NO_PING_SAMPLES,
                 "No ping samples collected: server unreachable or every /health request failed" +
@@ -106,7 +108,7 @@ class PingEngine(
             )
         }
 
-        SdkLogger.d(TAG, "Ping done — ${samples.size} samples, min=${samples.min()} ms, max=${samples.max()} ms")
+        logger.d(TAG, "Ping done — ${samples.size} samples, min=${samples.min()} ms, max=${samples.max()} ms")
 
         PingStats(
             avg = PingCalculator.trimmedMean(samples, 0.1),

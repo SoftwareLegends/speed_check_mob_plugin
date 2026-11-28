@@ -4,6 +4,7 @@ import com.speedtest.sdk.engine.PingEngine
 import com.speedtest.sdk.engine.UploadEngine
 import com.speedtest.sdk.engine.UploadWorker
 import com.speedtest.sdk.math.SpeedSampler
+import com.speedtest.sdk.util.PayloadCache
 import com.speedtest.sdk.model.Tier
 import com.speedtest.sdk.net.CountingRequestBody
 import com.speedtest.sdk.net.FilesApi
@@ -66,7 +67,7 @@ class HttpStatusTest {
     fun `upload returning 500 counts no bytes and fails the phase`() {
         respondAll(500)
         val e = try {
-            runBlocking { UploadEngine(UploadApi(httpClient(), baseUrl()), tier, maxMs = 2_000).run() }
+            runBlocking { UploadEngine(UploadApi(httpClient(), baseUrl()), tier, payloadCache = PayloadCache(), maxMs = 2_000).run() }
             fail("expected SpeedTestException"); return
         } catch (e: SpeedTestException) {
             e
@@ -79,7 +80,7 @@ class HttpStatusTest {
     fun `failed upload requests subtract their bytes from the sampler`() = runBlocking {
         respondAll(500)
         val sampler = SpeedSampler().apply { start() }
-        val job = launch(Dispatchers.IO) { UploadWorker(UploadApi(httpClient(), baseUrl()), tier, sampler).run() }
+        val job = launch(Dispatchers.IO) { UploadWorker(UploadApi(httpClient(), baseUrl()), tier, sampler, PayloadCache()).run() }
         delay(1_000)
         job.cancel()
         job.join()
@@ -94,7 +95,7 @@ class HttpStatusTest {
         respondAll(401)
         val start = System.currentTimeMillis()
         val e = try {
-            runBlocking { UploadEngine(UploadApi(httpClient(), baseUrl()), tier, maxMs = 10_000).run() }
+            runBlocking { UploadEngine(UploadApi(httpClient(), baseUrl()), tier, payloadCache = PayloadCache(), maxMs = 10_000).run() }
             fail("expected SpeedTestException"); return
         } catch (e: SpeedTestException) {
             e
