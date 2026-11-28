@@ -57,6 +57,50 @@ class SustainedScorerTest {
         assertTrue("Result $result should be <= 80", result <= 80.0)
     }
 
+    /**
+     * Simulates what SpeedSampler produces for a link of [trueMbps]: raw samples with
+     * uniform ±[noise] noise every 200 ms, smoothed by the same EWMA (alpha 0.3).
+     */
+    private fun noisySamples(trueMbps: Double, seed: Long, count: Int = 50, noise: Double = 0.10): List<SpeedSample> {
+        val rnd = java.util.Random(seed)
+        val ewma = com.speedtest.sdk.util.EwmaFilter(alpha = 0.3)
+        return (0 until count).map { i ->
+            val raw = trueMbps * (1 + (rnd.nextDouble() * 2 - 1) * noise)
+            SpeedSample(speedMbps = ewma.update(raw), timestampMs = 1000L + i * 200)
+        }
+    }
+
+    @Test
+    fun `noisy samples score within 5 percent of true speed at every tier`() {
+        for (trueMbps in listOf(0.7, 5.0, 50.0, 300.0, 900.0)) {
+            for (seed in 1L..20L) {
+                val samples = noisySamples(trueMbps, seed)
+                val peak = samples.maxOf { it.speedMbps }
+                val result = SustainedScorer.score(samples, peak)
+                assertEquals("true=$trueMbps seed=$seed", trueMbps, result, trueMbps * 0.05)
+                assertTrue("true=$trueMbps seed=$seed result=$result > peak=$peak", result <= peak)
+            }
+        }
+    }
+
+    @Test
+    fun `noisy high-speed samples do not fall back to peak`() {
+        for (trueMbps in listOf(50.0, 300.0, 900.0)) {
+            for (seed in 1L..20L) {
+                val samples = noisySamples(trueMbps, seed)
+                val peak = samples.maxOf { it.speedMbps }
+                val result = SustainedScorer.score(samples, peak)
+                assertTrue("true=$trueMbps seed=$seed returned the peak fallback $peak", result < peak)
+            }
+        }
+    }
+
+    @Test
+    fun `sub-1 Mbps link is not floored to a 0_5 Mbps step`() {
+        val samples = (0 until 20).map { i -> SpeedSample(speedMbps = 0.7, timestampMs = 1000L + i * 200) }
+        assertEquals(0.7, SustainedScorer.score(samples, peakMbps = 0.7), 0.001)
+    }
+
     @Test
     fun `fallback to peak when no bucket qualifies`() {
         // Only 2 samples (not enough for 3 seconds)

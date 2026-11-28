@@ -1,10 +1,7 @@
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.hilt)
     `maven-publish`
-    signing
 }
 
 android {
@@ -48,9 +45,9 @@ dependencies {
 
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.hilt.navigation.compose)
-    implementation(libs.hilt.android)
-    ksp(libs.hilt.android.compiler)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 // ----- Fastlink SpeedTest publishing -----
@@ -62,7 +59,12 @@ afterEvaluate {
 
                 groupId    = providers.gradleProperty("FASTLINK_GROUP").get()
                 artifactId = "fastlink-speedtest-ui"
-                version    = providers.gradleProperty("FASTLINK_VERSION").get()
+                // On JitPack the git tag is the version (JITPACK=true, VERSION=<tag>); locally FASTLINK_VERSION.
+                version    = if (providers.environmentVariable("JITPACK").orNull == "true") {
+                    providers.environmentVariable("VERSION").get()
+                } else {
+                    providers.gradleProperty("FASTLINK_VERSION").get()
+                }
 
                 pom {
                     name.set("Fastlink SpeedTest UI")
@@ -88,21 +90,5 @@ afterEvaluate {
                 }
             }
         }
-        repositories {
-            maven {
-                name = "OSSRH"
-                url = uri("https://s01.oss.sonatype.org/service/local/staging/deploy/maven2/")
-                credentials {
-                    username = providers.gradleProperty("ossrhUsername").orNull
-                    password = providers.gradleProperty("ossrhPassword").orNull
-                }
-            }
-        }
-    }
-
-    signing {
-        // Only sign when a key is configured (skips local builds without GPG).
-        isRequired = providers.gradleProperty("signing.keyId").isPresent
-        sign(publishing.publications["release"])
     }
 }

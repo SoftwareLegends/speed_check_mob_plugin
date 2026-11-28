@@ -1,17 +1,17 @@
 package com.speedtest.sdk.math
 
 import com.speedtest.sdk.model.SpeedSample
-import kotlin.math.floor
 import kotlin.math.min
 
 /**
- * Computes the sustained speed score using 0.5 Mbps buckets.
+ * Computes the sustained speed score.
  *
- * The highest bucket with >= 3 seconds of cumulative time is the sustained speed.
+ * The sustained speed is the highest speed S such that the connection spent at least
+ * [MIN_SUSTAINED_MS] of cumulative time at a speed >= S. There are no fixed-width buckets,
+ * so the result is equally accurate at 0.7 Mbps and at 900 Mbps.
  */
 object SustainedScorer {
 
-    private const val BUCKET_WIDTH = 0.5
     private const val MIN_SUSTAINED_MS = 3000L
 
     /**
@@ -25,29 +25,26 @@ object SustainedScorer {
         if (samples.isEmpty()) return 0.0
         if (samples.size == 1) return min(samples[0].speedMbps, peakMbps)
 
-        // Bucket all samples by 0.5 Mbps steps, accumulating time deltas
-        val bucketTime = mutableMapOf<Int, Long>()
-
-        for (i in 0 until samples.size - 1) {
-            val bucketIndex = floor(samples[i].speedMbps / BUCKET_WIDTH).toInt()
+        // Each sample holds its speed until the next sample: (speed, time spent at that speed).
+        val intervals = (0 until samples.size - 1).mapNotNull { i ->
             val dt = samples[i + 1].timestampMs - samples[i].timestampMs
-            if (bucketIndex >= 0 && dt > 0) {
-                bucketTime[bucketIndex] = (bucketTime[bucketIndex] ?: 0L) + dt
+            val speed = samples[i].speedMbps
+            if (dt > 0 && speed >= 0.0) speed to dt else null
+        }
+
+        // Walk from the fastest interval down, accumulating time. The speed at which the
+        // accumulated time first reaches MIN_SUSTAINED_MS was held (or beaten) for >= 3 s.
+        var timeAtOrAbove = 0L
+        var sustainedMbps: Double? = null
+        for ((speed, dt) in intervals.sortedByDescending { it.first }) {
+            timeAtOrAbove += dt
+            if (timeAtOrAbove >= MIN_SUSTAINED_MS) {
+                sustainedMbps = speed
+                break
             }
         }
 
-        // Find highest bucket with >= 3 seconds cumulative time
-        val sustained = bucketTime.entries
-            .filter { it.value >= MIN_SUSTAINED_MS }
-            .maxByOrNull { it.key }
-
-        val sustainedMbps = if (sustained != null) {
-            sustained.key * BUCKET_WIDTH
-        } else {
-            // Fallback chain: peak → trimmed mean
-            null
-        }
-
+        // Fallback chain when the scoring window is shorter than 3 s: peak -> trimmed mean.
         return when {
             sustainedMbps != null -> min(sustainedMbps, peakMbps)
             peakMbps > 0.0 -> peakMbps

@@ -13,20 +13,31 @@ You never need both — `ui` already depends on `core`.
 
 ## 1. Add the dependency
 
-Once published (see `PUBLISHING.md`), add **one** of these to your app module's `build.gradle.kts`:
+Distribution is **JitPack only**. Add the JitPack repository (in `settings.gradle.kts`):
+
+```kotlin
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven("https://jitpack.io")
+    }
+}
+```
+
+Then add **one** of these to your app module's `build.gradle.kts` (`<tag>` = a release tag of this repo, e.g. `1.0.3`):
 
 ```kotlin
 dependencies {
     // Option A — UI included (recommended for quick integration)
-    implementation("io.github.bilalseerwan:fastlink-speedtest-ui:1.0.0")
+    implementation("com.github.SoftwareLegends.speed_check_mob_plugin:fastlink-speedtest-ui:<tag>")
 
     // Option B — Engine only (build your own UI)
-    implementation("io.github.bilalseerwan:fastlink-speedtest-core:1.0.0")
+    implementation("com.github.SoftwareLegends.speed_check_mob_plugin:fastlink-speedtest-core:<tag>")
 }
 ```
 
-> If publishing through **JitPack** instead of Maven Central, the coordinates become
-> `com.github.bilalseerwan.speedtest-sdk:fastlink-speedtest-ui:1.0.0` (or `:fastlink-speedtest-core:1.0.0`).
+Releases are git tags (Bilal tags them); JitPack builds the tag on first request and uses the tag as the version.
 
 Requirements:
 - `minSdk` 24+
@@ -89,16 +100,14 @@ val upload   = client.runUploadOnly(probeMbps = 50.0)     // PhaseResult
 
 ## 3. Using `speedtest-ui` (drop-in Compose screen)
 
-`speedtest-ui` uses **Hilt**, so your app must be Hilt-enabled (`@HiltAndroidApp` Application + `@AndroidEntryPoint` Activity).
+`speedtest-ui` needs no DI framework: `SpeedTestScreen` uses a plain AndroidX `viewModel()` (Hilt is not required, and not pulled in).
 
 ```kotlin
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.speedtest.sdk.SpeedTestConfig
 import com.speedtest.sdk.ui.SpeedTestScreen
-import dagger.hilt.android.AndroidEntryPoint
 
-@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -140,6 +149,5 @@ The SDK expects a server exposing the standard speed-test endpoints used by `Spe
 
 ## 6. Troubleshooting
 
-- **`UnsatisfiedLinkError` for Hilt**: ensure your app applies `dagger.hilt.android.plugin` and `ksp`.
 - **Compose version mismatch**: `speedtest-ui` is built against Compose Compiler `1.5.8`. Use Kotlin `1.9.22+`.
 - **Test never starts**: confirm `INTERNET` permission and that `baseUrl` is reachable from the device.

@@ -10,7 +10,5 @@
 # Keep serialization
 -keepclassmembers class com.speedtest.sdk.model.TestFile { *; }
 
-# OkHttp
--dontwarn okhttp3.**
--dontwarn okio.**
--keep class okhttp3.** { *; }
+# OkHttp/Okio ship their own R8 rules in their jars; do not keep them here,
+# otherwise every consumer app loses OkHttp shrinking.
