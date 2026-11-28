@@ -28,7 +28,8 @@ class HealthApi(
 
     /**
      * Send a GET /health request and return the RTT in milliseconds.
-     * @throws IllegalStateException on a non-2xx response (not a valid sample).
+     * @throws HttpStatusException on a non-2xx response (not a valid sample);
+     *   [com.speedtest.sdk.SpeedTestException] with reason AUTH_FAILED on 401/403.
      */
     fun pingHealth(): Int {
         val request = Request.Builder()
@@ -40,7 +41,7 @@ class HealthApi(
         client.newCall(request).execute().use { response ->
             response.body?.string() // consume body
             if (!response.isSuccessful) {
-                throw IllegalStateException("GET /health returned ${response.code}")
+                throw httpFailure("GET /health", response.code)
             }
             val elapsedNanos = System.nanoTime() - startNanos
             return (elapsedNanos / 1_000_000).toInt()

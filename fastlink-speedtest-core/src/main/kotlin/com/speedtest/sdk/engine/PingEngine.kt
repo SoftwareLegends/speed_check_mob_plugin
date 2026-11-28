@@ -3,6 +3,7 @@ package com.speedtest.sdk.engine
 import com.speedtest.sdk.math.PingCalculator
 import com.speedtest.sdk.model.PingStats
 import com.speedtest.sdk.net.HealthApi
+import com.speedtest.sdk.net.isAuthFailure
 import com.speedtest.sdk.util.SdkLogger
 import com.speedtest.sdk.SpeedTestException
 import kotlinx.coroutines.CancellationException
@@ -38,7 +39,7 @@ class PingEngine(
                 val rtt = healthApi.pingHealth()
                 SdkLogger.d(TAG, "Warmup ${i + 1}/5 — RTT=${rtt} ms")
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
+                if (e is CancellationException || e.isAuthFailure()) throw e
                 SdkLogger.w(TAG, "Warmup ${i + 1}/5 failed: ${e.message}")
             }
         }
@@ -61,7 +62,8 @@ class PingEngine(
             val rtt = try {
                 healthApi.pingHealth()
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
+                if (e is CancellationException || e.isAuthFailure()) throw e
+                SdkLogger.w(TAG, "Ping sample discarded: ${e.message}")
                 lastError = e
                 continue
             }

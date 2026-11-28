@@ -1,6 +1,8 @@
 package com.speedtest.sdk.engine
 
 import com.speedtest.sdk.SpeedTestException
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import com.speedtest.sdk.SpeedTestState
 import com.speedtest.sdk.math.SpeedSampler
 import com.speedtest.sdk.math.SustainedScorer
@@ -24,6 +26,11 @@ class UploadEngine(
         SdkLogger.d(TAG, "Starting upload — conn=${tier.conn}, maxConn=${tier.maxConn}, chunk=${tier.ulChunk / 1024}KB, maxPayload=${tier.ulMaxPayload / 1024}KB, maxMs=$maxMs")
         val sampler = SpeedSampler()
         val workers = mutableListOf<Job>()
+        // Bytes of uploads the server accepted (2xx). Failed uploads are subtracted from the sampler.
+        val confirmedBytes = AtomicLong(0L)
+        val lastError = AtomicReference<Exception?>(null)
+        val onConfirmed: (Long) -> Unit = { confirmedBytes.addAndGet(it) }
+        val onFailure: (Exception) -> Unit = { lastError.set(it) }
 
         sampler.start()
         val startTime = System.currentTimeMillis()
@@ -34,7 +41,7 @@ class UploadEngine(
         SdkLogger.d(TAG, "Launching $activeConns initial upload workers")
         repeat(tier.conn) {
             workers += launch(Dispatchers.IO) {
-                UploadWorker(uploadApi, tier, sampler).run()
+                UploadWorker(uploadApi, tier, sampler, onConfirmed, onFailure).run()
             }
         }
 
@@ -64,7 +71,7 @@ class UploadEngine(
                     activeConns++
                     SdkLogger.d(TAG, "Ramping: launching upload worker #$activeConns at ${elapsed}ms")
                     workers += launch(Dispatchers.IO) {
-                        UploadWorker(uploadApi, tier, sampler).run()
+                        UploadWorker(uploadApi, tier, sampler, onConfirmed, onFailure).run()
                     }
                     lastRampTime = now
                 }
@@ -93,10 +100,12 @@ class UploadEngine(
             workers.forEach { it.cancel() }
         }
 
-        if (sampler.totalBytes.get() == 0L) {
+        if (confirmedBytes.get() == 0L) {
             throw SpeedTestException(
                 SpeedTestException.Reason.NO_DATA_TRANSFERRED,
-                "No data transferred during upload phase: every request failed",
+                "No data transferred during upload phase: every request failed" +
+                    (lastError.get()?.message?.let { " ($it)" } ?: ""),
+                lastError.get(),
             )
         }
 
