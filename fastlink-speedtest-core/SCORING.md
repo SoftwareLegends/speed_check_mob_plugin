@@ -3,8 +3,8 @@
 > "After the 30 seconds, what number do we actually show — average, peak, last sample…?"
 
 **Short answer:** neither average nor peak. We show the **highest *sustained* speed** the
-connection held for at least **3 seconds**, clamped by the observed peak. If no bucket
-qualifies, we fall back to peak, then to a 10%-trimmed mean. The implementation lives in
+connection held for at least **3 seconds**, clamped by the observed peak. If the scoring
+window is shorter than 3 s, we fall back to peak, then to a 10%-trimmed mean. The implementation lives in
 [`SustainedScorer.score`](src/main/kotlin/com/speedtest/sdk/math/SustainedScorer.kt).
 
 This document walks through every step from the raw bytes to the final number so the
@@ -27,8 +27,8 @@ team can reason about edge cases, debug user reports, and tweak constants safely
                                                                                                │
                                                                                                ▼
                                                               ┌─────────────────────────────────────────────┐
-                                                              │  SustainedScorer: 0.5 Mbps buckets,         │
-                                                              │  pick the highest bucket with ≥ 3 s of time │
+                                                              │  SustainedScorer: highest speed S with      │
+                                                              │  ≥ 3 s of total time at a speed ≥ S         │
                                                               └─────────────────────────────────────────────┘
                                                                                                │
                                                                                                ▼
@@ -115,67 +115,62 @@ final number (but the UI still saw it during the live phase).
 
 ---
 
-## 5. Step 4 — Bucket scoring (the actual answer to the question)
+## 5. Step 4 — Sustained-speed scoring (the actual answer to the question)
 
 This is the part the team needs to understand. It's done by
 `SustainedScorer.score(samples, peakMbps)` and is **not** a mean, not a max, not a last-N
 average. It's a "highest speed the link could hold long enough to count" estimator.
 
-### 5.1 Bucket the samples
+### 5.1 Turn samples into time intervals
 
-We chop the speed axis into **0.5 Mbps wide bins**:
-
-```
-bucket index = floor(speedMbps / 0.5)
-```
-
-So a sample of 87.3 Mbps falls in bucket #174 (which represents the 87.0–87.5 Mbps range).
-
-For each consecutive pair of samples we add the **time delta between them** to the
-bucket the *first* sample lives in:
+Each smoothed sample "holds" its speed until the next sample arrives. So every
+consecutive pair gives one interval: *(speed of the first sample, time until the next one)*.
 
 ```kotlin
-for (i in 0 until samples.size - 1) {
-    val bucketIndex = floor(samples[i].speedMbps / 0.5).toInt()
-    val dt = samples[i + 1].timestampMs - samples[i].timestampMs
-    bucketTime[bucketIndex] += dt
+val intervals = (0 until samples.size - 1).map { i ->
+    samples[i].speedMbps to (samples[i + 1].timestampMs - samples[i].timestampMs)
 }
 ```
 
-After the loop, `bucketTime` is a histogram: *"the connection spent X milliseconds in
-the 87–87.5 Mbps band, Y milliseconds in the 86.5–87 Mbps band, …"*
+### 5.2 Pick the highest speed held for ≥ 3 seconds in total
 
-### 5.2 Pick the highest bucket that lasted ≥ 3 seconds
-
-```kotlin
-val sustained = bucketTime.entries
-    .filter { it.value >= 3_000 }      // MIN_SUSTAINED_MS
-    .maxByOrNull { it.key }            // highest bucket index that survives the filter
-```
-
-That single line is the heart of the algorithm:
-
-> *Find the highest 0.5 Mbps band where the connection held that speed for at least
-> 3 seconds of cumulative time.*
-
-A 3-second floor means transient spikes (a single 200 ms TCP burst that pushes us into
-a high band for one sample) **cannot** influence the result. The link has to genuinely
-sit there.
-
-### 5.3 Convert bucket → Mbps and clamp
+Sort the intervals from fastest to slowest and add up their time. The speed at which the
+running total first reaches **3 s** (`MIN_SUSTAINED_MS`) is the sustained speed:
 
 ```kotlin
-val sustainedMbps = sustained.key * 0.5         // 0.5 Mbps × bucket index
-return min(sustainedMbps, peakMbps)             // never report higher than the observed peak
+var timeAtOrAbove = 0L
+for ((speed, dt) in intervals.sortedByDescending { it.first }) {
+    timeAtOrAbove += dt
+    if (timeAtOrAbove >= 3_000) return min(speed, peakMbps)
+}
 ```
 
-The clamp by `peakMbps` is a safety net — the bucket is the *lower edge* of the
-0.5 Mbps band so the value can never exceed reality.
+> *Find the highest speed S such that the connection spent at least 3 seconds of
+> cumulative time at a speed ≥ S.*
 
-### 5.4 Fallback chain (graceful degradation)
+A 3-second floor means transient spikes (a single 200 ms TCP burst) **cannot** influence
+the result: they add only 200 ms to the running total. The link has to genuinely sit there.
 
-If for some reason no bucket survived the 3-second filter (very short test, very
-unstable link), we degrade gracefully:
+### 5.3 Why not fixed 0.5 Mbps buckets any more (FAS-318)
+
+Up to SDK 1.0.3 the scorer used fixed 0.5 Mbps buckets and needed ≥ 3 s inside **one**
+bucket. That failed at both ends:
+
+| True speed | Old result (0.5 Mbps buckets)        | New result (cumulative from top) |
+| ---------: | ------------------------------------ | -------------------------------- |
+|   0.7 Mbps | 0.5 (floored to the bucket edge, −29%) | ≈ 0.7                          |
+|    50 Mbps | 52.07 (no bucket reached 3 s → peak) | within ±5%                       |
+|   300 Mbps | 312.7 (no bucket reached 3 s → peak) | within ±5%                       |
+
+At high speeds the ±10% noise spreads the samples over hundreds of 0.5 Mbps buckets, so
+none collected 3 s and the scorer fell back to the peak. The cumulative method has no
+bucket width, so it scales with the speed. `SustainedScorerTest` checks noisy EWMA input at
+0.7 / 5 / 50 / 300 / 900 Mbps (20 fixed seeds each) for ±5% accuracy and no peak fallback.
+
+### 5.4 Clamp and fallback chain
+
+The result is always `min(sustained, peakMbps)`. If the scoring window is shorter than
+3 s in total (very short test), there is no sustained speed and we degrade gracefully:
 
 ```kotlin
 return when {
@@ -184,13 +179,6 @@ return when {
     else                  -> trimmedMean(samples...)        // fallback #2 (10% trimmed mean)
 }
 ```
-
-So the priority is:
-
-1. **Sustained 0.5 Mbps bucket** (the normal happy path for any healthy link)
-2. **Observed peak** (only if the test was so chaotic that no bucket reached 3 s)
-3. **10%-trimmed mean** of all speeds (only if there was no peak either — basically a
-   pathological case)
 
 ---
 
@@ -202,7 +190,7 @@ So the priority is:
 | **Peak / max sample**              | Overreports because a single 200 ms burst (TCP buffering on the OS side) can spike the value far above what the link actually holds. |
 | **Last-N seconds average**         | Sensitive to *when* you stop. If congestion happens to land in the last 5 seconds, the number tanks even though the link is healthy. |
 | **Median**                         | Robust but doesn't reward a connection that *climbs* into a higher tier — it just reports the middle of the distribution.            |
-| **Sustained 0.5 Mbps bucket (us)** | Reports the *highest* speed the link genuinely held. Ignores both slow-start dips and one-shot spikes. Stable to early-stop.         |
+| **Sustained ≥ 3 s speed (us)**     | Reports the *highest* speed the link genuinely held. Ignores both slow-start dips and one-shot spikes. Stable to early-stop.         |
 
 It's the same idea Ookla and Cloudflare's clients use: estimate the link's **steady-state
 capacity**, not its statistical average over a noisy interval.
@@ -230,21 +218,18 @@ Imagine a 30-second download on a ~95 Mbps line. A simplified sample stream:
 |     30.0 |          94.4 |               188 |                      |
 
 After warm-up trimming (say `warmupMs = 2000`), the samples from 2 s onwards go into the
-scorer.
+scorer. Sorted from fastest to slowest, with the running total of time:
 
-Bucket histogram (only top buckets shown):
+| Speed (Mbps) | Time at this speed | Running total (time at ≥ this speed) |
+| -----------: | -----------------: | -----------------------------------: |
+|         94.7 |             1.2 s  |                               1.2 s  |
+|         94.6 |             1.4 s  |                               2.6 s  |
+|         94.5 |             3.0 s  |                           **5.6 s**  |
+|            … |                  … |                                    … |
+|         83.2 |             0.2 s  |                              28.0 s  |
 
-| Bucket idx | Mbps band     | Total time |
-| ---------: | ------------- | ---------: |
-|        189 | 94.5 – 95.0   |    24.6 s  |
-|        188 | 94.0 – 94.5   |     2.8 s  |
-|        187 | 93.5 – 94.0   |     0.4 s  |
-|        186 | 93.0 – 93.5   |     0.2 s  |
-|        166 | 83.0 – 83.5   |     0.2 s  |
-
-- Bucket 189 has 24.6 s ≥ 3 s ✅ — qualifies
-- Bucket 188 has  2.8 s  < 3 s ❌
-- Highest qualifying bucket → 189 → `189 * 0.5 = 94.5 Mbps`
+- The running total first reaches 3 s at **94.5 Mbps** ✅
+- The brief 83.2 Mbps dip only matters if the link spends almost no time above it
 - `min(94.5, peakMbps=94.7)` → **`finalMbps = 94.5 Mbps`**
 
 That is the value the SDK returns in `SpeedTestResult.download.finalMbps` and that the UI
@@ -258,7 +243,7 @@ For debugging / analytics we also expose:
 
 | Field               | Meaning                                                              | When to use it                                  |
 | ------------------- | -------------------------------------------------------------------- | ----------------------------------------------- |
-| `finalMbps`         | The sustained-bucket score described above                           | **The number to show users.**                   |
+| `finalMbps`         | The sustained score described above                                  | **The number to show users.**                   |
 | `peakMbps`          | Highest single smoothed sample observed during the run               | Burst capability / debugging                    |
 | `trimmedMeanMbps`   | 10% trimmed mean of the scoring window                               | Sanity check; close to `finalMbps` if link flat |
 | `durationMs`        | Wall-clock duration of the phase                                     | Useful with early-stop                          |
@@ -294,7 +279,6 @@ many* samples land in the histogram.
 
 | Constant                     | Where                              | Default                  | What it affects                              |
 | ---------------------------- | ---------------------------------- | ------------------------ | -------------------------------------------- |
-| `BUCKET_WIDTH`               | `SustainedScorer.kt`               | `0.5` Mbps               | Granularity of the histogram                 |
 | `MIN_SUSTAINED_MS`           | `SustainedScorer.kt`               | `3_000` ms               | "Sustained" definition (≥ 3 s required)     |
 | EWMA `alpha`                 | `SpeedSampler.kt` → `EwmaFilter`   | `0.3`                    | Live-Mbps smoothing aggressiveness          |
 | Sample interval              | `DownloadEngine.kt` / `UploadEngine.kt` | `200` ms (delay loop) | How often we add a histogram point          |
@@ -311,9 +295,9 @@ many* samples land in the histogram.
 > *"Did we average it, or take the highest?"*
 
 Neither. Every 200 ms we measure the aggregate throughput across all parallel
-connections, smooth it with an EWMA filter, and bucket it into 0.5 Mbps bins. After
-discarding the warm-up samples, we pick **the highest 0.5 Mbps bin where the connection
-spent at least 3 seconds total**, and report that as `finalMbps`. It's the highest speed
+connections and smooth it with an EWMA filter. After discarding the warm-up samples, we
+pick **the highest speed the connection held (or beat) for at least 3 seconds in total**,
+and report that as `finalMbps`. It's the highest speed
 the link could *sustain*, not the highest speed it could *touch* and not the average.
 
 If you want to follow the code: start at
