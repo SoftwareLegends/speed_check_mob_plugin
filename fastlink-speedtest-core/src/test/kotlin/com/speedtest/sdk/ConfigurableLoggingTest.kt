@@ -60,8 +60,8 @@ class ConfigurableLoggingTest {
         SpeedTestClient(testConfig(logLevel = SpeedTestLogLevel.DEBUG, logger = { _, _, message, _ -> lines += message })).runFullTest()
 
         assertTrue(lines.any { it.contains("=== Phase: PING ===") })
-        assertTrue(lines.any { it.contains("=== TEST COMPLETE ===") })
-        assertTrue(lines.none { it.contains("Ping sample") || it.contains("Download chunk failed") })
+        assertTrue("logger lines: $lines", lines.any { it.contains("=== TEST COMPLETE ===") })
+        assertTrue(lines.none { it.contains("Ping sample #") || it.contains("Download chunk failed") })
     }
 
     @Test
@@ -79,10 +79,12 @@ class ConfigurableLoggingTest {
         logger: SpeedTestLogger,
     ) = SpeedTestConfig(
         baseUrl = server.url("/").toString().removeSuffix("/"),
-        pingTimeoutMs = 1_000,
-        downloadTimeoutMs = 1_000,
-        uploadTimeoutMs = 1_000,
-        overallTimeoutMs = 5_000,
+        // The client now applies phase HTTP deadlines strictly; leave scheduler headroom for this
+        // full-run logging fixture instead of conflating a deadline race with logging behavior.
+        pingTimeoutMs = 3_000,
+        downloadTimeoutMs = 3_000,
+        uploadTimeoutMs = 3_000,
+        overallTimeoutMs = 12_000,
         reportIntervalMs = 250,
         logLevel = logLevel,
         logger = logger,

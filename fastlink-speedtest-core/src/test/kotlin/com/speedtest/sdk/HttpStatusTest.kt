@@ -80,7 +80,15 @@ class HttpStatusTest {
     fun `failed upload requests subtract their bytes from the sampler`() = runBlocking {
         respondAll(500)
         val sampler = SpeedSampler().apply { start() }
-        val job = launch(Dispatchers.IO) { UploadWorker(UploadApi(httpClient(), baseUrl()), tier, sampler, PayloadCache()).run() }
+        val job = launch(Dispatchers.IO) {
+            UploadWorker(
+                UploadApi(httpClient(), baseUrl()),
+                tier,
+                sampler,
+                PayloadCache(),
+                SdkLogger.forConfig(SpeedTestLogLevel.NONE, null),
+            ).run()
+        }
         delay(1_000)
         job.cancel()
         job.join()
@@ -110,7 +118,14 @@ class HttpStatusTest {
         respondAll(401)
         val samples = mutableListOf<Int>()
         val e = try {
-            runBlocking { PingEngine(HealthApi(httpClient(), baseUrl()), maxMs = 1_000, onSample = { s, _ -> samples += s }).run() }
+            runBlocking {
+                PingEngine(
+                    HealthApi(httpClient(), baseUrl()),
+                    logger = SdkLogger.forConfig(SpeedTestLogLevel.NONE, null),
+                    maxMs = 1_000,
+                    onSample = { s, _ -> samples += s },
+                ).run()
+            }
             fail("expected SpeedTestException"); return
         } catch (e: SpeedTestException) {
             e
