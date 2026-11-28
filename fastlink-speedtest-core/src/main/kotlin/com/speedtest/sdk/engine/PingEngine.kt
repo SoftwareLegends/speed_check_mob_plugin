@@ -17,7 +17,7 @@ import kotlin.coroutines.coroutineContext
  * Measures latency to the speed test server.
  *
  * Algorithm:
- * 1. Pre-warm with 5 HEAD requests (discarded)
+ * 1. Pre-warm with up to 5 GET requests (discarded), capped at [warmupMaxMs]; counts inside [maxMs]
  * 2. Sample GET /health RTTs
  * 3. Early-stop when stable for 2.5s with >= 12 samples
  * 4. Hard-stop at 5s
@@ -27,16 +27,21 @@ class PingEngine(
     private val maxMs: Long = 5000,
     private val stableHoldMs: Long = 2500,
     private val minSamples: Int = 12,
+    private val warmupMaxMs: Long = 1000,
     private val onSample: ((List<Int>, Int) -> Unit)? = null,
 ) {
 
     suspend fun run(): PingStats = withContext(Dispatchers.IO) {
+        val startTime = System.currentTimeMillis()
         // 1. Warmup: 5 sequential GET /health, discard results
         SdkLogger.d(TAG, "Starting warmup — 5 GET /health requests")
         repeat(5) { i ->
             ensureActive()
+            if (System.currentTimeMillis() - startTime >= warmupMaxMs) return@repeat
             try {
-                val rtt = healthApi.pingHealth()
+                // Hard deadline: warmup cap and overall budget, whichever is nearer.
+                val remaining = minOf(warmupMaxMs, maxMs) - (System.currentTimeMillis() - startTime)
+                val rtt = healthApi.pingHealth(callTimeoutMs = remaining)
                 SdkLogger.d(TAG, "Warmup ${i + 1}/5 — RTT=${rtt} ms")
             } catch (e: Exception) {
                 if (e is CancellationException || e.isAuthFailure()) throw e
@@ -47,7 +52,7 @@ class PingEngine(
 
         // 2. Sample loop
         val samples = mutableListOf<Int>()
-        val startTime = System.currentTimeMillis()
+        val errorBackoff = Backoff()
         var bestMedian = Double.MAX_VALUE
         var stableSince = 0L
         var lastError: Exception? = null
@@ -60,13 +65,15 @@ class PingEngine(
 
             // Take a sample
             val rtt = try {
-                healthApi.pingHealth()
+                healthApi.pingHealth(callTimeoutMs = maxMs - elapsed)
             } catch (e: Exception) {
                 if (e is CancellationException || e.isAuthFailure()) throw e
                 SdkLogger.w(TAG, "Ping sample discarded: ${e.message}")
                 lastError = e
-                continue
+                errorBackoff.wait()
+                continue // loop head re-checks the maxMs budget
             }
+            errorBackoff.onSuccess()
             samples.add(rtt)
             SdkLogger.d(TAG, "Ping sample #${samples.size}: RTT=${rtt} ms")
 
