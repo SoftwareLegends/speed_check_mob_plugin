@@ -15,6 +15,14 @@ android {
         versionName = "1.0"
     }
 
+    buildTypes {
+        release {
+            // R8 on: proves the SDK's consumer rules are enough for a shrunk app.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
+
     buildFeatures { compose = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.8" }
 
