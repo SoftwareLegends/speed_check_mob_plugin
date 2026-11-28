@@ -105,6 +105,7 @@ class PingEngine(
             }
         }
 
+        coroutineContext.ensureActive()
         if (samples.isEmpty()) {
             SdkLogger.w(TAG, "No ping samples collected")
             throw SpeedTestException(

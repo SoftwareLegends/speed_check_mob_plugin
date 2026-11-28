@@ -3,6 +3,10 @@ package com.speedtest.sdk
 import com.speedtest.sdk.math.SpeedSampler
 import com.speedtest.sdk.util.PrintlnLogSink
 import com.speedtest.sdk.util.SdkLogger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -107,5 +111,61 @@ class PhaseFailureTest {
         assertEquals(0.0, sampler.peakMbps, 0.0)
         assertFalse(sampler.isStable(0))
         assertFalse(sampler.isStable(3000))
+    }
+
+    @Test
+    fun `every upload rejected with 500 ends in Error upload`() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                if (path.startsWith("/upload")) return MockResponse().setResponseCode(500)
+                if (path.startsWith("/download/")) {
+                    val size = when (request.getHeader("Range")) {
+                        "bytes=0-262143" -> 262144
+                        else -> 4194304
+                    }
+                    return MockResponse().setResponseCode(206)
+                        .setHeader("Content-Range", "bytes 0-${size - 1}/104857600")
+                        .setBody(okio.Buffer().write(ByteArray(size)))
+                }
+                return MockResponse().setResponseCode(200).setBody("OK")
+            }
+        }
+        server.start()
+        val c = client()
+        try {
+            runBlocking { c.runFullTest() }
+            fail("expected SpeedTestException")
+        } catch (e: SpeedTestException) {
+            assertEquals(SpeedTestException.Reason.NO_DATA_TRANSFERRED, e.reason)
+        }
+        val state = c.state.value
+        assertTrue("last state was $state", state is SpeedTestState.Error)
+        assertEquals("upload", (state as SpeedTestState.Error).phase)
+    }
+
+    @Test
+    fun `cancel during failing ping is a cancellation not an Error`() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(500)
+        }
+        server.start()
+        val c = SpeedTestClient(
+            SpeedTestConfig(
+                baseUrl = server.url("/").toString().removeSuffix("/"),
+                pingTimeoutMs = 5_000,
+            )
+        )
+        var thrown: Throwable? = null
+        runBlocking {
+            val job = launch(Dispatchers.Default) {
+                try { c.runFullTest() } catch (t: Throwable) { thrown = t }
+            }
+            delay(600)
+            c.cancel()
+            job.join()
+        }
+        assertTrue("thrown=$thrown", thrown is CancellationException)
+        assertFalse("state=${c.state.value}", c.state.value is SpeedTestState.Error)
     }
 }
