@@ -4,7 +4,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import okhttp3.Protocol
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -26,14 +25,13 @@ class SpeedTestReportIntervalTest {
     fun setup() {
         SdkLogger.sink = PrintlnLogSink
         server = MockWebServer().apply {
-            protocols = listOf(Protocol.H2_PRIOR_KNOWLEDGE)
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     return MockResponse()
                         .setResponseCode(206)
                         .setHeader("Content-Range", "bytes 0-65535/1048576")
                         .setBody(Buffer().write(ByteArray(65_536)))
-                        .throttleBody(1_024, 100, TimeUnit.MILLISECONDS)
+                        .throttleBody(16_384, 100, TimeUnit.MILLISECONDS)
                 }
             }
             start()
