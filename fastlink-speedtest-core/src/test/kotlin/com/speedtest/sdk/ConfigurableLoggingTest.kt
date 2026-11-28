@@ -1,6 +1,9 @@
 package com.speedtest.sdk
 
 import kotlinx.coroutines.runBlocking
+import com.speedtest.sdk.net.CountingRequestBody
+import com.speedtest.sdk.net.SpeedTestApiClient
+import com.speedtest.sdk.net.UploadApi
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -18,6 +21,8 @@ class ConfigurableLoggingTest {
     @Before
     fun setUp() {
         server = MockWebServer().apply {
+            // The uploader adapts to multi-megabyte payloads; these tests only need request metadata.
+            bodyLimit = 0
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = when {
                     request.path == "/health" -> MockResponse().setResponseCode(200).setBody("OK")
@@ -57,6 +62,16 @@ class ConfigurableLoggingTest {
         assertTrue(lines.any { it.contains("=== Phase: PING ===") })
         assertTrue(lines.any { it.contains("=== TEST COMPLETE ===") })
         assertTrue(lines.none { it.contains("Ping sample") || it.contains("Download chunk failed") })
+    }
+
+    @Test
+    fun `full test fixture retains no upload bodies`() = runBlocking {
+        val apiClient = SpeedTestApiClient.create(testConfig(logger = { _, _, _, _ -> }))
+        val uploadApi = UploadApi(apiClient, server.url("/").toString().removeSuffix("/"))
+
+        uploadApi.upload(CountingRequestBody(ByteArray(1_024)) {})
+
+        assertEquals(0L, server.takeRequest().body.size)
     }
 
     private fun testConfig(
