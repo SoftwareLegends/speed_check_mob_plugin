@@ -142,4 +142,49 @@ class ClientLifecycleTest {
         withTimeout(1_000) { job.join() }
         assertTrue(System.currentTimeMillis() - start < 1_000)
     }
+
+    @Test
+    fun `cancelling an in-flight upload makes the server see the connection close within 1 s`() = runBlocking {
+        // Raw socket server that drains the body slowly (throttled) and records when its read ends (EOF/reset).
+        val ss = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
+        val bytesRead = java.util.concurrent.atomic.AtomicLong()
+        val closedAt = java.util.concurrent.atomic.AtomicLong(0)
+        // Throttle only until cancel; afterwards drain kernel-buffered bytes fast so EOF/reset is observed promptly.
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val serverThread = Thread {
+            try {
+                ss.accept().use { sock ->
+                    val input = sock.getInputStream()
+                    val buf = ByteArray(1024)
+                    while (true) {
+                        val n = try { input.read(buf) } catch (_: java.io.IOException) { -1 }
+                        if (n < 0) break
+                        bytesRead.addAndGet(n.toLong())
+                        if (!cancelled.get()) Thread.sleep(20) // throttle: ~50 KB/s, so a 32 MB body is still in flight
+                    }
+                    closedAt.set(System.nanoTime())
+                }
+            } catch (_: java.io.IOException) {
+                closedAt.compareAndSet(0, System.nanoTime())
+            }
+        }.apply { isDaemon = true; start() }
+        try {
+            val base = "http://127.0.0.1:${ss.localPort}"
+            val http = SpeedTestApiClient.create(SpeedTestConfig(baseUrl = base, requestTimeoutMs = 30_000))
+            val api = UploadApi(http, base)
+            val job = launch(Dispatchers.IO) { api.upload(CountingRequestBody(ByteArray(32 * 1024 * 1024)) { }) }
+            withTimeout(5_000) { while (bytesRead.get() < 4096) delay(10) }
+            assertEquals("server must still be reading when we cancel", 0L, closedAt.get())
+            val cancelAt = System.nanoTime()
+            cancelled.set(true)
+            job.cancel()
+            withTimeout(1_000) { job.join() }
+            withTimeout(1_000) { while (closedAt.get() == 0L) delay(10) }
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(closedAt.get() - cancelAt)
+            assertTrue("server saw close ${elapsedMs} ms after cancel", elapsedMs < 1_000)
+        } finally {
+            ss.close()
+            serverThread.join(2_000)
+        }
+    }
 }
