@@ -78,4 +78,3 @@ hs_err_pid*
 memory/
 
 # ----- Internal-only docs (do not publish to GitHub) -----
-PUBLISHING.md

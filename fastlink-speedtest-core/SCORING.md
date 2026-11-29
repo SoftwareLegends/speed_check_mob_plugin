@@ -212,21 +212,21 @@ capacity**, not its statistical average over a noisy interval.
 
 Imagine a 30-second download on a ~95 Mbps line. A simplified sample stream:
 
-| Time (s) | Smoothed Mbps | Bucket idx (×0.5) | Notes                |
-| -------: | ------------: | ----------------: | -------------------- |
-|      0.2 |           4.1 |                 8 | TCP slow-start       |
-|      0.4 |          18.6 |                37 | ramp                 |
-|      0.6 |          51.2 |               102 | second worker joined |
-|      0.8 |          78.9 |               157 |                      |
-|      1.0 |          90.4 |               180 |                      |
-|      1.2 |          93.1 |               186 |                      |
-|      1.4 |          94.5 |               189 |                      |
-|        … |             … |                 … |                      |
-|      8.0 |          94.7 |               189 | flat                 |
-|      8.2 |          83.2 |               166 | brief congestion     |
-|      8.4 |          94.6 |               189 | recovered            |
-|        … |             … |                 … |                      |
-|     30.0 |          94.4 |               188 |                      |
+| Time (s) | Smoothed Mbps | Notes                |
+| -------: | ------------: | -------------------- |
+|      0.2 |           4.1 | TCP slow-start       |
+|      0.4 |          18.6 | ramp                 |
+|      0.6 |          51.2 | second worker joined |
+|      0.8 |          78.9 |                      |
+|      1.0 |          90.4 |                      |
+|      1.2 |          93.1 |                      |
+|      1.4 |          94.5 |                      |
+|        … |             … |                      |
+|      8.0 |          94.7 | flat                 |
+|      8.2 |          83.2 | brief congestion     |
+|      8.4 |          94.6 | recovered            |
+|        … |             … |                      |
+|     30.0 |          94.4 |                      |
 
 After warm-up trimming (say `warmupMs = 2000`), the samples from 2 s onwards go into the
 scorer. Sorted from fastest to slowest, with the running total of time:
@@ -282,7 +282,7 @@ val currentlyStable = smoothedSpeed >= peakMbps * 0.95 &&
 
 So a fast, well-behaved link finishes in ~10–15 seconds; a noisy or congested one runs
 the full 30 s. Either way the same scoring rules apply — the difference is just *how
-many* samples land in the histogram.
+many* samples land in the scoring window.
 
 ---
 
@@ -292,7 +292,7 @@ many* samples land in the histogram.
 | ---------------------------- | ---------------------------------- | ------------------------ | -------------------------------------------- |
 | `MIN_SUSTAINED_MS`           | `SustainedScorer.kt`               | `3_000` ms               | "Sustained" definition (≥ 3 s required)     |
 | EWMA `alpha`                 | `SpeedSampler.kt` → `EwmaFilter`   | `0.3`                    | Live-Mbps smoothing aggressiveness          |
-| Sample interval              | `DownloadEngine.kt` / `UploadEngine.kt` | `200` ms (delay loop) | How often we add a histogram point          |
+| Sample interval              | `DownloadEngine.kt` / `UploadEngine.kt` | `200` ms (delay loop) | How often we add a sample          |
 | `warmupMs`                   | `Tier`                             | tier-dependent           | How much of the start we throw away         |
 | `maxMs`                      | `DownloadEngine` / `UploadEngine`  | `30_000` ms              | Hard cap on the phase duration              |
 | `minRunMs`                   | `Tier`                             | tier-dependent           | Earliest time we are allowed to early-stop  |
