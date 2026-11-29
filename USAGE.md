@@ -37,7 +37,7 @@ dependencies {
 }
 ```
 
-Releases are git tags (Bilal tags them); JitPack builds the tag on first request and uses the tag as the version.
+Releases are git tags (Bilal tags them); JitPack builds the tag on first request and uses the tag as the version. See [PUBLISHING.md](PUBLISHING.md) for the release flow.
 
 Requirements:
 - `minSdk` 24+
@@ -107,6 +107,58 @@ State and lifecycle rules:
   (`runPingOnly` / `runDownloadOnly` / `runUploadOnly`) end in `Idle` on success (use the returned
   value) or `Error` on failure.
 
+### Errors
+
+Failures reach you in two ways: the `run*()` call throws, and `client.state` becomes
+`SpeedTestState.Error(phase, throwable)` (`phase` is `"ping"`, `"probe"`, `"download"`, `"upload"` or `"timeout"`).
+A cancel is **not** an error (see above).
+
+| Throwable | When |
+|---|---|
+| `SpeedTestException(Reason.NO_PING_SAMPLES)` | Every ping request failed. |
+| `SpeedTestException(Reason.NO_DATA_TRANSFERRED)` | A probe/download/upload phase moved zero bytes (for upload: the server accepted nothing, i.e. only non-2xx responses). |
+| `SpeedTestException(Reason.AUTH_FAILED)` | HTTP 401/403 from the server; retrying cannot help. |
+| `SpeedTestTimeoutException(timeoutMs)` | `runFullTest()` exceeded `overallTimeoutMs`. |
+| `IllegalStateException` | A `run*()` was started while another test runs on the same client. |
+| `IOException` subclasses | Network failures. |
+
+```kotlin
+try {
+    val result = client.runFullTest()
+} catch (e: SpeedTestTimeoutException) {
+    // took longer than config.overallTimeoutMs
+} catch (e: SpeedTestException) {
+    when (e.reason) {
+        SpeedTestException.Reason.AUTH_FAILED -> { /* check username / password */ }
+        SpeedTestException.Reason.NO_PING_SAMPLES,
+        SpeedTestException.Reason.NO_DATA_TRANSFERRED -> { /* server unreachable or unusable */ }
+    }
+} catch (e: CancellationException) {
+    throw e // always rethrow cancellation
+}
+```
+
+### State machine
+
+```
+Idle -> Connecting -> MeasuringPing -> Probing -> Downloading -> Uploading -> Finished
+                          any phase failure -> Error(phase, throwable)
+                          cancel()          -> Idle
+```
+
+`Idle`, `Finished` and `Error` are terminal. Starting a new run resets the state to `Idle` first.
+Rejected calls (already running) do not change the state.
+
+### HTTP protocol
+
+`SpeedTestConfig.protocol` selects the HTTP version used for measurement calls:
+
+| Value | Behaviour |
+|---|---|
+| `HTTP_1_1` (default) | One TCP connection per worker, so parallel workers measure real aggregate throughput. |
+| `HTTP_2` | HTTP/2 over TLS (falls back to HTTP/1.1). On a cleartext `http://` URL it falls back to HTTP/1.1 and logs a warning. All workers then share one multiplexed connection. |
+| `H2_PRIOR_KNOWLEDGE` | Cleartext h2c, only for servers that speak it. |
+
 ### Logging
 
 SDK logging is disabled by default. To receive phase-level diagnostic events, supply a logger and
@@ -167,6 +219,11 @@ That's it — the composable handles state collection, the gauge animation, ping
 | `requestTimeoutMs` | `30_000` | Per-request OkHttp timeout |
 | `overallTimeoutMs` | `120_000` | Hard ceiling for the entire test |
 | `reportIntervalMs` | `200` | Download/upload state reporting interval; must be 100–2,000 ms |
+| `protocol` | `HTTP_1_1` | `SpeedTestProtocol`: `HTTP_1_1`, `HTTP_2`, `H2_PRIOR_KNOWLEDGE` (see above) |
+| `logLevel` | `NONE` | `SpeedTestLogLevel`: `NONE`, `ERROR`, `DEBUG` |
+| `logger` | `null` | `SpeedTestLogger` receiving SDK log events; if null and `logLevel` is set, logs go to Logcat (tag `SpeedTestSDK`) |
+
+`SpeedTestConfig` throws `IllegalArgumentException` for invalid values. Its `toString()` masks the password.
 
 `baseUrl` must be an absolute `http` or `https` URL with a host. Every timeout must be positive, and `overallTimeoutMs` must cover the combined ping, download, and upload timeouts.
 
