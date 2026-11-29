@@ -27,6 +27,7 @@ android {
         unitTests.all {
             // Timing-based tests (real sockets, sleeps) dominate wall time; run test classes in parallel forks.
             it.maxParallelForks = 4
+            it.maxHeapSize = "768m"
             it.timeout.set(Duration.ofMinutes(8))
             it.testLogging { events("started", "passed", "failed"); showStandardStreams = false }
         }

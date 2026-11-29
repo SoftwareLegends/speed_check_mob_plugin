@@ -67,7 +67,8 @@ class FakeSpeedServer(
         val range = Regex("bytes=(\\d+)-(\\d+)").matchEntire(request.getHeader("Range").orEmpty())
             ?: return MockResponse().setResponseCode(416)
         val start = range.groupValues[1].toLong()
-        val end = minOf(range.groupValues[2].toLong(), fileSize - 1)
+        // Like real servers, answer with at most MAX_RANGE_BYTES (Content-Range reports what is sent); keeps test heap small.
+        val end = minOf(range.groupValues[2].toLong(), fileSize - 1, start + MAX_RANGE_BYTES - 1)
         val length = (end - start + 1).toInt()
         if (downloadBytesPerSecond != null) waitForSlot(length)
         return MockResponse()
@@ -85,5 +86,9 @@ class FakeSpeedServer(
         }
         val waitMs = (readyAt - System.nanoTime()) / 1_000_000
         if (waitMs > 0) Thread.sleep(waitMs)
+    }
+
+    private companion object {
+        const val MAX_RANGE_BYTES = 512L * 1024
     }
 }
