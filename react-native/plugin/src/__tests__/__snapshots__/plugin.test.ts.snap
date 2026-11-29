@@ -1,0 +1,42 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`fastlink-speedtest expo config plugin adds the JitPack repo, core dependency, version and permissions: android/app/build.gradle 1`] = `
+"apply plugin: "com.android.application"
+
+android {
+    namespace 'com.example.app'
+}
+
+dependencies {
+    // @generated begin fastlink-speedtest
+    if (findProject(':fastlink-speedtest-core') == null) {
+        implementation "com.github.SoftwareLegends.speed_check_mob_plugin:fastlink-speedtest-core:\${findProperty('FASTLINK_VERSION') ?: '1.0.2'}"
+    }
+    // @generated end fastlink-speedtest
+    implementation("com.facebook.react:react-android")
+}
+"
+`;
+
+exports[`fastlink-speedtest expo config plugin adds the JitPack repo, core dependency, version and permissions: android/build.gradle 1`] = `
+"buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath('com.android.tools.build:gradle')
+    }
+}
+
+allprojects {
+    repositories {
+        // @generated begin fastlink-speedtest
+        maven { url 'https://jitpack.io' }
+        // @generated end fastlink-speedtest
+        google()
+        mavenCentral()
+    }
+}
+"
+`;
