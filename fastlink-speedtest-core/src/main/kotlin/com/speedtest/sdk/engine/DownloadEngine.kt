@@ -8,24 +8,27 @@ import com.speedtest.sdk.model.PhaseResult
 import com.speedtest.sdk.model.Tier
 import com.speedtest.sdk.net.DownloadApi
 import com.speedtest.sdk.net.FilesApi
+import com.speedtest.sdk.util.ClientLogger
 import com.speedtest.sdk.util.SdkLogger
+import com.speedtest.sdk.SpeedTestLogLevel
 import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Multi-connection download engine with connection ramping and stability detection.
  */
-class DownloadEngine(
+internal class DownloadEngine(
     private val downloadApi: DownloadApi,
     private val tier: Tier,
     private val fileSizes: Map<String, Long>,
+    private val logger: ClientLogger = SdkLogger.forConfig(SpeedTestLogLevel.NONE, null),
     private val maxMs: Long = 30_000,
     private val reportIntervalMs: Long = 200,
     private val onState: ((SpeedTestState.Downloading) -> Unit)? = null,
 ) {
 
     suspend fun run(): PhaseResult = coroutineScope {
-        SdkLogger.d(TAG, "Starting download — conn=${tier.conn}, maxConn=${tier.maxConn}, chunk=${tier.dlChunk / 1024}KB, maxMs=$maxMs")
+        logger.d(TAG, "Starting download — conn=${tier.conn}, maxConn=${tier.maxConn}, chunk=${tier.dlChunk / 1024}KB, maxMs=$maxMs")
         val sampler = SpeedSampler()
         val fileIndex = AtomicInteger(0)
         val workers = mutableListOf<Job>()
@@ -36,7 +39,7 @@ class DownloadEngine(
         var activeConns = tier.conn
 
         // Launch initial workers
-        SdkLogger.d(TAG, "Launching $activeConns initial download workers")
+        logger.d(TAG, "Launching $activeConns initial download workers")
         repeat(tier.conn) {
             workers += launch(Dispatchers.IO) {
                 DownloadWorker(downloadApi, tier, sampler, fileIndex, fileSizes).run()
@@ -67,7 +70,7 @@ class DownloadEngine(
                 // Connection ramping
                 if (now - lastRampTime >= tier.rampMs && activeConns < tier.maxConn) {
                     activeConns++
-                    SdkLogger.d(TAG, "Ramping: launching worker #$activeConns at ${elapsed}ms")
+                    logger.d(TAG, "Ramping: launching worker #$activeConns at ${elapsed}ms")
                     workers += launch(Dispatchers.IO) {
                         DownloadWorker(downloadApi, tier, sampler, fileIndex, fileSizes).run()
                     }
@@ -76,11 +79,11 @@ class DownloadEngine(
 
                 // Stop conditions
                 if (elapsed >= maxMs) {
-                    SdkLogger.d(TAG, "Hard-stop: maxMs=$maxMs reached")
+                    logger.d(TAG, "Hard-stop: maxMs=$maxMs reached")
                     break
                 }
                 if (elapsed >= tier.minRunMs && sampler.isStable(3000)) {
-                    SdkLogger.d(TAG, "Early-stop: stability reached at ${elapsed}ms (minRunMs=${tier.minRunMs})")
+                    logger.d(TAG, "Early-stop: stability reached at ${elapsed}ms (minRunMs=${tier.minRunMs})")
                     // Emit a final 100% snapshot so the UI can show "complete"
                     onState?.invoke(
                         SpeedTestState.Downloading(
@@ -110,7 +113,7 @@ class DownloadEngine(
         val allSamples = sampler.getSamples()
 
         val finalMbps = SustainedScorer.score(scoringSamples, sampler.peakMbps)
-        SdkLogger.d(TAG, "Download scoring: ${scoringSamples.size} scoring samples (of ${allSamples.size} total), peak=${sampler.peakMbps} Mbps, sustained=$finalMbps Mbps")
+        logger.d(TAG, "Download scoring: ${scoringSamples.size} scoring samples (of ${allSamples.size} total), peak=${sampler.peakMbps} Mbps, sustained=$finalMbps Mbps")
 
         val trimmedMean = if (scoringSamples.isNotEmpty()) {
             val speeds = scoringSamples.map { it.speedMbps }.sorted()

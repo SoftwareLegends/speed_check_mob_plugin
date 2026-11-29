@@ -8,7 +8,8 @@ import com.speedtest.sdk.model.PhaseResult
 import com.speedtest.sdk.model.PingStats
 import com.speedtest.sdk.model.TierSelector
 import com.speedtest.sdk.net.*
-import com.speedtest.sdk.util.SdkLogger
+import com.speedtest.sdk.util.ClientLogger
+import com.speedtest.sdk.util.PayloadCache
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -18,8 +19,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 internal class TestOrchestrator(
     private val config: SpeedTestConfig,
     private val stateFlow: MutableStateFlow<SpeedTestState>,
+    private val payloadCache: PayloadCache,
+    private val logger: ClientLogger,
 ) {
-    private val httpClient = SpeedTestApiClient.create(config)
+    private val httpClient = SpeedTestApiClient.create(config, logger)
     private val healthApi = HealthApi(httpClient, config.baseUrl)
     private val filesApi = FilesApi(httpClient, config.baseUrl)
     private val downloadApi = DownloadApi(httpClient, config.baseUrl)
@@ -47,7 +50,7 @@ internal class TestOrchestrator(
                 (e !is CancellationException && System.currentTimeMillis() - begin >= timeoutMs)
             if (!timedOut) throw e
             val timeout = SpeedTestTimeoutException(timeoutMs)
-            SdkLogger.e(TAG, "Overall timeout after $timeoutMs ms", timeout)
+            logger.e(TAG, "Overall timeout after $timeoutMs ms", timeout)
             stateFlow.value = SpeedTestState.Error("timeout", timeout)
             throw timeout
         } finally {
@@ -57,13 +60,13 @@ internal class TestOrchestrator(
 
     private suspend fun runPhases(): SpeedTestResult {
         // 1. Connecting — pre-warm
-        SdkLogger.d(TAG, "Starting full test — pre-warming connection to ${config.baseUrl}")
+        logger.d(TAG, "Starting full test — pre-warming connection to ${config.baseUrl}")
         stateFlow.value = SpeedTestState.Connecting
         try {
             healthApi.headHealth()
-            SdkLogger.d(TAG, "Pre-warm HEAD /health succeeded")
+            logger.d(TAG, "Pre-warm HEAD /health succeeded")
         } catch (e: Exception) {
-            SdkLogger.w(TAG, "Pre-warm HEAD /health failed: ${e.message}", e)
+            logger.w(TAG, "Pre-warm HEAD /health failed: ${e.message}", e)
         }
 
         currentCoroutineContext().ensureActive() // blocking calls above ignore cancellation
@@ -71,34 +74,34 @@ internal class TestOrchestrator(
         try {
             val files = filesApi.getFiles()
             filesSizeMap = files.associate { it.name to it.size }
-            SdkLogger.d(TAG, "Fetched file list: ${files.size} files available")
+            logger.d(TAG, "Fetched file list: ${files.size} files available")
         } catch (e: Exception) {
-            SdkLogger.w(TAG, "Failed to fetch file list, using fallback sizes: ${e.message}")
+            logger.w(TAG, "Failed to fetch file list, using fallback sizes: ${e.message}")
         }
 
         currentCoroutineContext().ensureActive()
         // 2. Ping
-        SdkLogger.d(TAG, "=== Phase: PING ===")
+        logger.d(TAG, "=== Phase: PING ===")
         val pingStats = runPing()
-        SdkLogger.d(TAG, "Ping complete — avg=${pingStats.avg} ms, median=${pingStats.median} ms, jitter=${pingStats.jitter} ms, samples=${pingStats.samples.size}")
+        logger.d(TAG, "Ping complete — avg=${pingStats.avg} ms, median=${pingStats.median} ms, jitter=${pingStats.jitter} ms, samples=${pingStats.samples.size}")
 
         // 3. Probe
-        SdkLogger.d(TAG, "=== Phase: PROBE ===")
+        logger.d(TAG, "=== Phase: PROBE ===")
         val probeMbps = runProbe()
-        SdkLogger.d(TAG, "Probe complete — speed=${probeMbps} Mbps")
+        logger.d(TAG, "Probe complete — speed=${probeMbps} Mbps")
 
         // 4. Download
         val dlTier = TierSelector.pickTier(probeMbps)
-        SdkLogger.d(TAG, "=== Phase: DOWNLOAD === tier maxMbps=${dlTier.maxMbps}, conn=${dlTier.conn}->${dlTier.maxConn}, chunk=${dlTier.dlChunk / 1024}KB, files=${dlTier.files}")
+        logger.d(TAG, "=== Phase: DOWNLOAD === tier maxMbps=${dlTier.maxMbps}, conn=${dlTier.conn}->${dlTier.maxConn}, chunk=${dlTier.dlChunk / 1024}KB, files=${dlTier.files}")
         val dlResult = runDownload(dlTier, config.downloadTimeoutMs)
-        SdkLogger.d(TAG, "Download complete — final=${dlResult.finalMbps} Mbps, peak=${dlResult.peakMbps} Mbps, duration=${dlResult.durationMs} ms")
+        logger.d(TAG, "Download complete — final=${dlResult.finalMbps} Mbps, peak=${dlResult.peakMbps} Mbps, duration=${dlResult.durationMs} ms")
 
         // 5. Upload — tier based on dl speed * 0.6
         val ulProbeMbps = dlResult.finalMbps * 0.6
         val ulTier = TierSelector.pickTier(ulProbeMbps)
-        SdkLogger.d(TAG, "=== Phase: UPLOAD === ulProbe=${ulProbeMbps} Mbps, tier maxMbps=${ulTier.maxMbps}, conn=${ulTier.conn}->${ulTier.maxConn}, chunk=${ulTier.ulChunk / 1024}KB")
+        logger.d(TAG, "=== Phase: UPLOAD === ulProbe=${ulProbeMbps} Mbps, tier maxMbps=${ulTier.maxMbps}, conn=${ulTier.conn}->${ulTier.maxConn}, chunk=${ulTier.ulChunk / 1024}KB")
         val ulResult = runUpload(ulTier, config.uploadTimeoutMs)
-        SdkLogger.d(TAG, "Upload complete — final=${ulResult.finalMbps} Mbps, peak=${ulResult.peakMbps} Mbps, duration=${ulResult.durationMs} ms")
+        logger.d(TAG, "Upload complete — final=${ulResult.finalMbps} Mbps, peak=${ulResult.peakMbps} Mbps, duration=${ulResult.durationMs} ms")
 
         // 6. Build result
         val result = SpeedTestResult(
@@ -109,7 +112,7 @@ internal class TestOrchestrator(
             timestamp = System.currentTimeMillis(),
         )
 
-        SdkLogger.d(TAG, "=== TEST COMPLETE === DL=${dlResult.finalMbps} Mbps, UL=${ulResult.finalMbps} Mbps, Ping=${pingStats.avg} ms")
+        logger.d(TAG, "=== TEST COMPLETE === DL=${dlResult.finalMbps} Mbps, UL=${ulResult.finalMbps} Mbps, Ping=${pingStats.avg} ms")
         stateFlow.value = SpeedTestState.Finished(result)
         return result
     }
@@ -119,6 +122,7 @@ internal class TestOrchestrator(
         return try {
             PingEngine(
                 healthApi = healthApi,
+                logger = logger,
                 maxMs = config.pingTimeoutMs,
                 onSample = { samples, median ->
                     stateFlow.value = SpeedTestState.MeasuringPing(samples, median)
@@ -127,7 +131,7 @@ internal class TestOrchestrator(
         } catch (e: Exception) {
             // Cancellation is not a failure: no Error state (FAS-322).
             if (e is CancellationException) throw e
-            SdkLogger.e(TAG, "Ping phase failed: ${e.message}", e)
+            logger.e(TAG, "Ping phase failed: ${e.message}", e)
             stateFlow.value = SpeedTestState.Error("ping", e)
             throw e
         }
@@ -136,11 +140,11 @@ internal class TestOrchestrator(
     suspend fun runProbe(): Double {
         stateFlow.value = SpeedTestState.Probing
         return try {
-            ProbeEngine(downloadApi).run()
+            ProbeEngine(downloadApi, logger).run()
         } catch (e: Exception) {
             // Cancellation is not a failure: no Error state (FAS-322).
             if (e is CancellationException) throw e
-            SdkLogger.e(TAG, "Probe phase failed: ${e.message}", e)
+            logger.e(TAG, "Probe phase failed: ${e.message}", e)
             stateFlow.value = SpeedTestState.Error("probe", e)
             throw e
         }
@@ -155,6 +159,7 @@ internal class TestOrchestrator(
                 downloadApi = downloadApi,
                 tier = tier,
                 fileSizes = filesSizeMap,
+                logger = logger,
                 maxMs = maxMs,
                 reportIntervalMs = config.reportIntervalMs,
                 onState = { stateFlow.value = it }
@@ -162,7 +167,7 @@ internal class TestOrchestrator(
         } catch (e: Exception) {
             // Cancellation is not a failure: no Error state (FAS-322).
             if (e is CancellationException) throw e
-            SdkLogger.e(TAG, "Download phase failed: ${e.message}", e)
+            logger.e(TAG, "Download phase failed: ${e.message}", e)
             stateFlow.value = SpeedTestState.Error("download", e)
             throw e
         }
@@ -176,14 +181,16 @@ internal class TestOrchestrator(
             UploadEngine(
                 uploadApi = uploadApi,
                 tier = tier,
+                logger = logger,
                 maxMs = maxMs,
                 reportIntervalMs = config.reportIntervalMs,
+                payloadCache = payloadCache,
                 onState = { stateFlow.value = it }
             ).run()
         } catch (e: Exception) {
             // Cancellation is not a failure: no Error state (FAS-322).
             if (e is CancellationException) throw e
-            SdkLogger.e(TAG, "Upload phase failed: ${e.message}", e)
+            logger.e(TAG, "Upload phase failed: ${e.message}", e)
             stateFlow.value = SpeedTestState.Error("upload", e)
             throw e
         }

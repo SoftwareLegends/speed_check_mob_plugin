@@ -10,6 +10,7 @@ import com.speedtest.sdk.net.HealthApi
 import com.speedtest.sdk.net.SpeedTestApiClient
 import com.speedtest.sdk.net.UploadApi
 import com.speedtest.sdk.util.PrintlnLogSink
+import com.speedtest.sdk.util.PayloadCache
 import com.speedtest.sdk.util.SdkLogger
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -89,7 +90,7 @@ class TimeoutAndBackoffTest {
         // Since FAS-319 a ping phase without any sample reports an error instead of empty stats;
         // this test only checks that the phase (warmup included) stays inside its budget.
         try {
-            PingEngine(api, maxMs = 2_000).run()
+            PingEngine(api, SdkLogger.forConfig(SpeedTestLogLevel.NONE, null), maxMs = 2_000).run()
         } catch (_: SpeedTestException) {
         }
         val elapsed = System.currentTimeMillis() - start
@@ -104,7 +105,7 @@ class TimeoutAndBackoffTest {
         // Since FAS-319 a ping phase without any sample reports an error instead of empty stats;
         // this test only checks that the phase (warmup included) stays inside its budget.
         try {
-            PingEngine(api, maxMs = 2_000).run()
+            PingEngine(api, SdkLogger.forConfig(SpeedTestLogLevel.NONE, null), maxMs = 2_000).run()
         } catch (_: SpeedTestException) {
         }
         val elapsed = System.currentTimeMillis() - start
@@ -140,7 +141,15 @@ class TimeoutAndBackoffTest {
         serve(code = 500)
         val api = UploadApi(SpeedTestApiClient.create(SpeedTestConfig(baseUrl = baseUrl())), baseUrl())
         val tier = TierSelector.pickTier(10.0)
-        withTimeoutOrNull(1_000) { UploadWorker(api, tier, SpeedSampler()).run() }
+        withTimeoutOrNull(1_000) {
+            UploadWorker(
+                api,
+                tier,
+                SpeedSampler(),
+                PayloadCache(),
+                SdkLogger.forConfig(SpeedTestLogLevel.NONE, null),
+            ).run()
+        }
         assertTrue("requests=${requests.get()}", requests.get() in 1..8)
     }
 }

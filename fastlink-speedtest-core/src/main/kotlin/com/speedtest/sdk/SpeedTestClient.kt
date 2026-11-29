@@ -28,12 +28,15 @@ import kotlinx.coroutines.sync.Mutex
  */
 class SpeedTestClient(private val config: SpeedTestConfig) {
 
+    private val logger = SdkLogger.forConfig(config.logLevel, config.logger)
+
     private val _state = MutableStateFlow<SpeedTestState>(SpeedTestState.Idle)
 
     /** Observe for real-time state updates during the test. */
     val state: StateFlow<SpeedTestState> = _state.asStateFlow()
 
-    private val orchestrator = TestOrchestrator(config, _state)
+    private val payloadCache = PayloadCache()
+    private val orchestrator = TestOrchestrator(config, _state, payloadCache, logger)
 
     /** One test at a time per client; a second run* call fails fast instead of racing the first. */
     private val runLock = Mutex()
@@ -50,7 +53,7 @@ class SpeedTestClient(private val config: SpeedTestConfig) {
      */
     suspend fun runFullTest(): SpeedTestResult = runExclusive("runFullTest", clearPayloads = true) {
         val result = orchestrator.runFullTest()
-        SdkLogger.d(TAG, "runFullTest() complete — DL=${result.download.finalMbps} Mbps, UL=${result.upload.finalMbps} Mbps, Ping=${result.ping.avg} ms")
+        logger.d(TAG, "runFullTest() complete — DL=${result.download.finalMbps} Mbps, UL=${result.upload.finalMbps} Mbps, Ping=${result.ping.avg} ms")
         result
     }
 
@@ -62,7 +65,7 @@ class SpeedTestClient(private val config: SpeedTestConfig) {
     suspend fun runPingOnly(): PingStats = runExclusive("runPingOnly", clearPayloads = false, idleOnSuccess = true) {
         _state.value = SpeedTestState.Connecting
         val result = orchestrator.runPing()
-        SdkLogger.d(TAG, "runPingOnly() complete — avg=${result.avg} ms, jitter=${result.jitter} ms")
+        logger.d(TAG, "runPingOnly() complete — avg=${result.avg} ms, jitter=${result.jitter} ms")
         result
     }
 
@@ -97,7 +100,7 @@ class SpeedTestClient(private val config: SpeedTestConfig) {
      * [SpeedTestState.Idle] (no [SpeedTestState.Error] is emitted for a cancel).
      */
     fun cancel() {
-        SdkLogger.d(TAG, "cancel() called")
+        logger.d(TAG, "cancel() called")
         testJob?.cancel()
         _state.value = SpeedTestState.Idle
     }
@@ -111,7 +114,7 @@ class SpeedTestClient(private val config: SpeedTestConfig) {
         // Check before touching state, so a rejected call does not disturb the running test.
         check(runLock.tryLock()) { "$name: a speed test is already running on this client; call cancel() first" }
         try {
-            SdkLogger.d(TAG, "$name() called — baseUrl=${config.baseUrl}")
+            logger.d(TAG, "$name() called — baseUrl=${config.baseUrl}")
             _state.value = SpeedTestState.Idle
             return coroutineScope {
                 testJob = coroutineContext.job
@@ -123,7 +126,7 @@ class SpeedTestClient(private val config: SpeedTestConfig) {
                     _state.value = SpeedTestState.Idle
                     throw e
                 } finally {
-                    if (clearPayloads) PayloadCache.clear()
+                    if (clearPayloads) payloadCache.clear()
                     testJob = null
                 }
             }

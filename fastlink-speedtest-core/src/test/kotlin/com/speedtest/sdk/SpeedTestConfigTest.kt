@@ -44,6 +44,14 @@ class SpeedTestConfigTest {
     }
 
     @Test
+    fun `logging is disabled by default`() {
+        val config = SpeedTestConfig(baseUrl = "https://speed.example.com")
+
+        assertEquals(SpeedTestLogLevel.NONE, config.logLevel)
+        assertEquals(null, config.logger)
+    }
+
+    @Test
     fun `report interval accepts inclusive bounds`() {
         assertEquals(100L, SpeedTestConfig("https://speed.example.com", reportIntervalMs = 100).reportIntervalMs)
         assertEquals(2_000L, SpeedTestConfig("https://speed.example.com", reportIntervalMs = 2_000).reportIntervalMs)

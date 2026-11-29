@@ -7,7 +7,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Thread-safe cache of random byte arrays keyed by size.
  * Reuses payloads to avoid repeated allocation during upload tests.
  */
-object PayloadCache {
+class PayloadCache {
     private val cache = ConcurrentHashMap<Int, ByteArray>()
 
     /**

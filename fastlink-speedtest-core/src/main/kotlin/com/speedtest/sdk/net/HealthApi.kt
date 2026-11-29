@@ -16,14 +16,11 @@ class HealthApi(
      * Pre-warm the connection with a HEAD request.
      */
     fun headHealth() {
-        SdkLogger.d(TAG, "HEAD /health")
         val request = Request.Builder()
             .url("$baseUrl/health")
             .head()
             .build()
-        client.newCall(request).execute().use { response ->
-            SdkLogger.d(TAG, "HEAD /health -> ${response.code}")
-        }
+        client.newCall(request).execute().use { }
     }
 
     /**
