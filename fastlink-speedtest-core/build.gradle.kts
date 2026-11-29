@@ -21,6 +21,13 @@ android {
 
     kotlinOptions { jvmTarget = "17" }
 
+    testOptions {
+        unitTests.all {
+            // Timing-based tests (real sockets, sleeps) dominate wall time; run test classes in parallel forks.
+            it.maxParallelForks = 4
+        }
+    }
+
     publishing {
         singleVariant("release") {
             withSourcesJar()
@@ -28,6 +35,13 @@ android {
             // and Dokka can fail on some Kotlin/Compose constructs.
             // Re-add `withJavadocJar()` only when publishing to Maven Central.
         }
+    }
+}
+
+// Library code is identical in debug and release; running the same unit tests twice only doubles the wall time.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.enableUnitTest = false
     }
 }
 
