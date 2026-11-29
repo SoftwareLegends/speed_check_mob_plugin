@@ -24,13 +24,20 @@ class EngineEndToEndTest {
         fake?.shutdown()
     }
 
-    private fun shortConfig(baseUrl: String, user: String? = null, pass: String? = null) = SpeedTestConfig(
+    private fun shortConfig(
+        baseUrl: String,
+        user: String? = null,
+        pass: String? = null,
+        pingMs: Long = 800,
+        downloadMs: Long = 6_000,
+        uploadMs: Long = 1_500,
+    ) = SpeedTestConfig(
         baseUrl = baseUrl,
         username = user,
         password = pass,
-        pingTimeoutMs = 1_500,
-        downloadTimeoutMs = 6_000,
-        uploadTimeoutMs = 3_000,
+        pingTimeoutMs = pingMs,
+        downloadTimeoutMs = downloadMs,
+        uploadTimeoutMs = uploadMs,
         requestTimeoutMs = 10_000,
         overallTimeoutMs = 30_000,
     )
@@ -73,7 +80,7 @@ class EngineEndToEndTest {
         val expected = Credentials.basic("user", "secret")
         val server = FakeSpeedServer(requiredAuth = expected).start().also { fake = it }
 
-        runCollecting(SpeedTestClient(shortConfig(server.baseUrl, "user", "secret")))
+        runCollecting(SpeedTestClient(shortConfig(server.baseUrl, "user", "secret", pingMs = 300, downloadMs = 1_500, uploadMs = 1_000)))
 
         val paths = server.requests.map { it.path.orEmpty().substringBefore('?') }
         assertTrue("health", paths.any { it == "/health" })
